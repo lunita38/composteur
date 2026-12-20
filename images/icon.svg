@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Composteur">
+  <defs>
+    <linearGradient id="fond" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e4278"/>
+      <stop offset="1" stop-color="#0d1f3c"/>
+    </linearGradient>
+    <mask id="ticket">
+      <rect x="112" y="222" width="288" height="146" rx="20" fill="#fff"/>
+      <circle cx="112" cy="295" r="25" fill="#000"/>
+      <circle cx="400" cy="295" r="25" fill="#000"/>
+      <circle cx="330" cy="295" r="26" fill="#000"/>
+    </mask>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#fond)"/>
+
+  <g transform="rotate(-10 256 295)">
+    <rect x="112" y="222" width="288" height="146" rx="20" fill="#f6f9fd" mask="url(#ticket)"/>
+    <rect x="148" y="258" width="140" height="16" rx="8" fill="#b9c6d8"/>
+    <rect x="148" y="316" width="96" height="16" rx="8" fill="#b9c6d8"/>
+    <path d="M314 78h32v88h38l-54 50-54-50h38z" fill="#00c46a"/>
+  </g>
+</svg>
