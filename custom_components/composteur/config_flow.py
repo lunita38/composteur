@@ -33,7 +33,7 @@ from homeassistant.helpers.selector import (
     TimeSelector,
 )
 
-from .api import ApiError, AuthError, PrimClient, SncfClient
+from .api import MODES_LIGNE, ApiError, AuthError, IdfmLignesClient, PrimClient, SncfClient
 from .matching import grouper
 from .const import (
     CONF_COUNT,
@@ -371,11 +371,77 @@ class GareIdfmFlow(_SearchFlow):
         return await self._prim().search(query, "stop_area")
 
 
-class LigneIdfmFlow(_SearchFlow):
-    id_key = CONF_LINE_ID
+class LigneIdfmFlow(ConfigSubentryFlow):
+    """Une ligne IDFM : on choisit le mode, puis la ligne dans une liste (le bus se cherche par numéro).
 
-    async def _search(self, query: str) -> list[tuple[str, str]]:
-        return await self._prim().search(query, "line")
+    La liste vient du référentiel officiel des lignes d'Île-de-France Mobilités (sans clé), pas d'une
+    recherche par nom : plus besoin de deviner comment s'écrit « RER A » ou « T3a ».
+    """
+
+    def __init__(self) -> None:
+        self._mode = ""
+        self._lignes: list[tuple[str, str]] = []
+
+    def _client(self) -> IdfmLignesClient:
+        return IdfmLignesClient(async_get_clientsession(self.hass))
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            self._mode = user_input["mode"]
+            if self._mode == "bus":
+                return await self.async_step_bus()
+            return await self._lister("")
+        options = [SelectOptionDict(value=k, label=v[0]) for k, v in MODES_LIGNE.items()]
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {vol.Required("mode"): SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST))}
+            ),
+        )
+
+    async def async_step_bus(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            return await self._lister(user_input["numero"].strip())
+        return self.async_show_form(step_id="bus", data_schema=vol.Schema({vol.Required("numero"): TEXT}), errors=errors)
+
+    async def _lister(self, requete: str) -> SubentryFlowResult:
+        try:
+            self._lignes = await self._client().lignes(self._mode, requete)
+        except ApiError:
+            return self._erreur("cannot_connect")
+        if not self._lignes:
+            return self._erreur("no_result")
+        return await self.async_step_choix()
+
+    def _erreur(self, code: str) -> SubentryFlowResult:
+        step = "bus" if self._mode == "bus" else "user"
+        schema = vol.Schema({vol.Required("numero"): TEXT}) if self._mode == "bus" else vol.Schema(
+            {
+                vol.Required("mode"): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[SelectOptionDict(value=k, label=v[0]) for k, v in MODES_LIGNE.items()],
+                        mode=SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id=step, data_schema=schema, errors={"base": code})
+
+    async def async_step_choix(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            ident = user_input["choix"]
+            name = next((n for i, n in self._lignes if i == ident), ident)
+            if any(s.unique_id == ident for s in self._get_entry().subentries.values()):
+                return self.async_abort(reason="already_configured")
+            return self.async_create_entry(title=name, data={CONF_LINE_ID: ident, CONF_NAME: name}, unique_id=ident)
+        options = [SelectOptionDict(value=i, label=n) for i, n in self._lignes]
+        return self.async_show_form(
+            step_id="choix",
+            data_schema=vol.Schema(
+                {vol.Required("choix"): SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST))}
+            ),
+        )
 
 
 class GareSncfFlow(_SearchFlow):

@@ -87,7 +87,8 @@ async def _setup(hass: HomeAssistant):
         patch.object(api.PrimClient, "places", AsyncMock(return_value=MONTPARNASSE[1:])),
     ):
         await add("gare", [{"recherche": "Montparnasse"}, {"choix": "0"}])
-    await add("ligne_idfm", [{"recherche": "x", "manuel": True}, {"line_id": "line:IDFM:C01384", "name": "Métro 14"}])
+    with patch.object(api.IdfmLignesClient, "lignes", AsyncMock(return_value=[("line:IDFM:C01384", "Métro 14")])):
+        await add("ligne_idfm", [{"mode": "metro"}, {"choix": "line:IDFM:C01384"}])
     with patch.object(api.SncfClient, "search", AsyncMock(return_value=[("stop_area:SNC:dreux", "Dreux")])):
         await add(
             "trajet_sncf",
@@ -363,3 +364,47 @@ async def test_ajout_trajet_aller_retour(hass: HomeAssistant):
     await hass.async_block_till_done()
     titres = sorted(s.title for s in entry.subentries.values())
     assert titres == ["Dreux → Paris Montparnasse (06:00-23:00)", "Paris Montparnasse → Dreux (06:00-23:00)"]
+
+
+def test_lignes_triees_et_sans_doublon():
+    rows = [
+        {"id_line": "C01375", "shortname_line": "5", "name_line": "5"},
+        {"id_line": "C01371", "shortname_line": "1", "name_line": "1"},
+        {"id_line": "C01380", "shortname_line": "10", "name_line": "10"},
+        {"id_line": "C01386", "shortname_line": "3B", "name_line": "3B"},
+        {"id_line": "C01373", "shortname_line": "3", "name_line": "3"},
+    ]
+    assert [lib for _, lib in api.parse_lignes(rows, "metro")] == ["Métro 1", "Métro 3", "Métro 3B", "Métro 5", "Métro 10"]
+    assert api.parse_lignes(rows[:1], "metro")[0][0] == "line:IDFM:C01375"  # id attendu par l'info trafic
+
+    ter = [{"id_line": "C01744", "shortname_line": "TER"}, {"id_line": "C01745", "shortname_line": "TER"}]
+    assert [lib for _, lib in api.parse_lignes(ter, "autre")] == ["TER (C01744)", "TER (C01745)"]
+
+    # Bus : le numéro tapé arrive en tête, puis le réseau distingue les homonymes.
+    bus = [
+        {"id_line": "C02866", "shortname_line": "723", "networkname": "Marne et Brie"},
+        {"id_line": "C01107", "shortname_line": "72", "networkname": "La Défense - Saint Cloud"},
+    ]
+    assert [lib for _, lib in api.parse_lignes(bus, "bus", "72")] == [
+        "Bus 72 · La Défense - Saint Cloud",
+        "Bus 723 · Marne et Brie",
+    ]
+
+
+async def test_ajout_ligne_de_bus(hass: HomeAssistant):
+    with patch("custom_components.composteur.config_flow._check_keys", AsyncMock(return_value={})):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"prim_key": "prim", "sncf_key": ""})
+    entry = result["result"]
+    await hass.async_block_till_done()
+    lignes = AsyncMock(return_value=[("line:IDFM:C01107", "Bus 72 · La Défense - Saint Cloud")])
+    with patch.object(api.IdfmLignesClient, "lignes", lignes):
+        res = await hass.config_entries.subentries.async_init((entry.entry_id, "ligne_idfm"), context={"source": SOURCE_USER})
+        res = await hass.config_entries.subentries.async_configure(res["flow_id"], {"mode": "bus"})
+        assert res["step_id"] == "bus"  # le bus se cherche par numéro
+        res = await hass.config_entries.subentries.async_configure(res["flow_id"], {"numero": "72"})
+        res = await hass.config_entries.subentries.async_configure(res["flow_id"], {"choix": "line:IDFM:C01107"})
+    lignes.assert_awaited_with("bus", "72")
+    assert res["type"] is FlowResultType.CREATE_ENTRY and res["title"] == "Bus 72 · La Défense - Saint Cloud"
+    sub = next(iter(entry.subentries.values()))
+    assert sub.data["line_id"] == "line:IDFM:C01107"

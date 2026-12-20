@@ -221,6 +221,72 @@ def _clean_platform(value: str) -> str:
     return "" if v.lower() in {"", "unknown", "n/a", "-", "?"} else v
 
 
+# Référentiel officiel des lignes d'Île-de-France (données ouvertes, sans clé).
+IDFM_LIGNES_URL = (
+    "https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/records"
+)
+
+# Ajout d'une ligne : un mode, puis la ligne dans une liste. « rail » mélange RER, Transilien et TER :
+# c'est le sous-mode qui les distingue.
+MODES_LIGNE: dict[str, tuple[str, str]] = {
+    "metro": ("Métro", "transportmode='metro'"),
+    "rer": ("RER", "transportmode='rail' and transportsubmode='local'"),
+    "transilien": ("Transilien", "transportmode='rail' and transportsubmode='suburbanRailway'"),
+    "tram": ("Tram", "transportmode='tram'"),
+    "bus": ("Bus", "transportmode='bus'"),
+    "autre": (
+        "Autre (TER, navettes, funiculaire, câble)",
+        "(transportmode='cableway' or transportmode='funicular' or "
+        "(transportmode='rail' and transportsubmode!='local' and transportsubmode!='suburbanRailway'))",
+    ),
+}
+
+
+def _cle_naturelle(texte: str) -> list[Any]:
+    """Tri « 2, 3, 3B, 10 » plutôt que « 10, 2, 3 »."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", texte) if t]
+
+
+def parse_lignes(rows: list[dict[str, Any]], mode: str, requete: str = "") -> list[tuple[str, str]]:
+    """Lignes du référentiel → [(identifiant de ligne, libellé)], triées, sans libellé en double."""
+    mode_nom = "" if mode == "autre" else MODES_LIGNE[mode][0]
+    items = []
+    for r in rows:
+        court = str(r.get("shortname_line") or r.get("name_line") or "").strip()
+        if not court or not r.get("id_line"):
+            continue
+        libelle = f"{mode_nom} {court}".strip()
+        if mode == "bus" and r.get("networkname"):
+            libelle += f" · {r['networkname']}"
+        items.append([f"line:IDFM:{r['id_line']}", libelle, court])
+    # deux lignes qui s'appellent pareil (les « TER ») : l'identifiant les distingue
+    vus: dict[str, int] = {}
+    for _, libelle, _ in items:
+        vus[libelle] = vus.get(libelle, 0) + 1
+    out = [(i, f"{lib} ({i.rsplit(':', 1)[-1]})" if vus[lib] > 1 else lib, court) for i, lib, court in items]
+    q = requete.strip().lower()
+    out.sort(key=lambda x: (q != x[2].lower(), _cle_naturelle(x[2]), x[1]))
+    return [(i, lib) for i, lib, _ in out]
+
+
+class IdfmLignesClient(_Client):
+    """Référentiel des lignes d'Île-de-France (Île-de-France Mobilités, données ouvertes, sans clé)."""
+
+    async def lignes(self, mode: str, requete: str = "") -> list[tuple[str, str]]:
+        where = f"status='active' and {MODES_LIGNE[mode][1]}"
+        if requete.strip():
+            where += f" and search(shortname_line,'{_q(requete.strip())}')"
+        data = await self._get(
+            IDFM_LIGNES_URL,
+            {
+                "where": where,
+                "select": "id_line,name_line,shortname_line,transportmode,transportsubmode,networkname",
+                "limit": "100",
+            },
+        )
+        return parse_lignes(data.get("results") or [], mode, requete)
+
+
 def parse_line_disruptions(bulk: dict[str, Any], line_id: str, now: datetime) -> dict[str, Any]:
     """Perturbations d'une ligne depuis la réponse groupée."""
     by_id = {d.get("id"): d for d in bulk.get("disruptions") or []}

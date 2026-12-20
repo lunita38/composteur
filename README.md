@@ -16,7 +16,7 @@ L'icône et le bandeau sont livrés dans l'intégration, donc Home Assistant et 
    - **Jeton SNCF** (facultatif) : sur [numerique.sncf.com](https://numerique.sncf.com/startup/api/), pour toute la France.
 5. Sur la page de l'intégration, ajoute tes **gares**, **lignes** et **trajets** (bouton « Ajouter » de chaque type) :
    - **Gare** : tape un nom, choisis dans une seule liste, c'est tout. Composteur ajoute d'un coup les départs IDFM, les départs SNCF avec la voie et les infos de la gare, dans un seul appareil, selon les clés que tu as saisies.
-   - **Ligne** (Île-de-France) : le mode (métro, RER, bus…) est indiqué devant le nom.
+   - **Ligne** (Île-de-France) : tu choisis le mode (métro, RER, Transilien, tram, bus, autre), puis la ligne dans une liste, sans rien taper. Pour un bus, tape son numéro.
    - **Trajet** : départ, arrivée et créneau ; coche « Ajouter aussi le trajet retour » pour créer l'aller et le retour d'un coup.
 
 ## Ce que tu obtiens
@@ -63,7 +63,7 @@ Intervalles d'actualisation par source et pause de nuit (par défaut de 1 h à 5
 
 ## Données
 
-Île-de-France Mobilités (PRIM), SNCF (api.sncf.com), SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr) et Gares & Connexions (ressources.data.sncf.com), sous leurs licences respectives.
+Île-de-France Mobilités (PRIM et référentiel des lignes en données ouvertes), SNCF (api.sncf.com), SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr) et Gares & Connexions (ressources.data.sncf.com), sous leurs licences respectives.
 
 ## Remerciements
 

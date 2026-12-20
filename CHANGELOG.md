@@ -8,7 +8,7 @@
 - **Fusion automatique** : au premier démarrage, les anciennes gares IDFM et SNCF sont fusionnées en une « gare » par lieu. Si une API ne répond pas à ce moment-là, la fusion est reportée et les anciens ajouts continuent de fonctionner.
 - **Breaking change** : les capteurs « Prochain départ » d'une gare deviennent « Prochain départ IDFM » et « Prochain départ SNCF » (nouveaux identifiants d'entité) ; à reporter dans les cartes.
 - **Trajet** : case « Ajouter aussi le trajet retour » pour créer l'aller et le retour d'un coup.
-- **Ligne** : le mode (métro, RER, bus…) est affiché devant le nom dans les résultats de recherche.
+- **Ligne** : plus de recherche par nom. Tu choisis le mode (métro, RER, Transilien, tram, bus, autre), puis la ligne dans une liste ; le bus se cherche par numéro. La liste vient du référentiel officiel des lignes d'Île-de-France Mobilités (données ouvertes, sans clé).
 
 Déjà dans cette version :
 

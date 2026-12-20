@@ -117,25 +117,23 @@
       "entry_type": "Ligne IDFM (info trafic)",
       "step": {
         "user": {
-          "title": "Ligne IDFM (info trafic)",
-          "description": "Travaux, perturbations et ascenseurs en panne d'une ligne d'Île-de-France.",
+          "title": "Which kind of line?",
+          "description": "Traffic info, disruptions and broken lifts for an Île-de-France line.",
           "data": {
-            "recherche": "Nom de la ligne (ex. Métro 14)",
-            "manuel": "Saisir l'identifiant à la main"
+            "mode": "Mode"
+          }
+        },
+        "bus": {
+          "title": "Which bus line?",
+          "description": "The line number, or its beginning: “72”, “N1”.",
+          "data": {
+            "numero": "Line number"
           }
         },
         "choix": {
-          "title": "Ligne IDFM (info trafic)",
+          "title": "Which line?",
           "data": {
-            "choix": "Résultat"
-          }
-        },
-        "manuel": {
-          "title": "Ligne IDFM (info trafic)",
-          "data": {
-            "stop_id": "Identifiant (line:IDFM:C01384)",
-            "line_id": "Identifiant (line:IDFM:C01384)",
-            "name": "Nom affiché"
+            "choix": "Line"
           }
         }
       },
