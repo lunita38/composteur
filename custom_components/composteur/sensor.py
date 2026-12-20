@@ -16,6 +16,7 @@ from . import ComposteurConfigEntry
 from .const import (
     CONF_LINE_ID,
     SRC_GARES_INFOS,
+    SRC_IDFM_ASCENSEURS,
     SRC_IDFM_DEPARTS,
     SRC_SNCF,
     SUB_GARE,
@@ -41,7 +42,10 @@ async def async_setup_entry(
             if coord.source == SRC_GARES_INFOS:
                 ent: SensorEntity = GareInfosSensor(coord, sub, "infos_gare")
             elif sub.subentry_type == SUB_LIGNE_IDFM:
-                ent = TraficSensor(coord, sub, "trafic")
+                if coord.source == SRC_IDFM_ASCENSEURS:
+                    ent = AscenseursSensor(coord, sub, "ascenseurs")
+                else:
+                    ent = TraficSensor(coord, sub, "trafic")
             elif sub.subentry_type == SUB_TRAJET_SNCF:
                 ent = NextSensor(coord, sub, "prochain_train", "trains")
             elif sub.subentry_type == SUB_GARE:
@@ -59,7 +63,7 @@ class NextSensor(SubentryEntity, SensorEntity):
     """Prochain départ (horodatage) ; la liste complète en attribut."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _unrecorded_attributes = frozenset({"departs", "trains"})
+    _unrecorded_attributes = frozenset({"departs", "trains", "passes"})
 
     def __init__(self, coordinator: ComposteurCoordinator, subentry, key: str, list_key: str) -> None:
         super().__init__(coordinator, subentry, key)
@@ -107,6 +111,16 @@ class NextSensor(SubentryEntity, SensorEntity):
                 break
         return out
 
+    def _passes(self) -> list[dict[str, Any]]:
+        """Trains déjà partis, gardés pour les montrer « en route » ou « arrivés »."""
+        now = dt_util.now()
+        out = []
+        for d in self.slot.get("donnees") or []:
+            t = to_dt(d.get("depart"))
+            if t is not None and t < now - _GRACE:
+                out.append(d)
+        return out
+
     @property
     def native_value(self) -> datetime | None:
         items = self._upcoming()
@@ -117,6 +131,10 @@ class NextSensor(SubentryEntity, SensorEntity):
         items = self._upcoming()
         attrs = self.base_attrs()
         attrs[self._list_key] = items
+        if self._list_key == "trains":
+            attrs["passes"] = self._passes()
+        if fin := getattr(self.slot.get("donnees"), "fin_service", 0):
+            attrs["fin_service"] = fin  # lignes dont le dernier départ est passé
         if items:
             attrs["retard"] = items[0].get("retard", 0)
             attrs["destination"] = items[0].get("destination") or items[0].get("direction") or ""
@@ -151,7 +169,7 @@ class TraficSensor(SubentryEntity, SensorEntity):
             return "Interrompu"
         if "DISTURBED" in sev:
             return "Perturbé"
-        if any(p["cause"] == "WORKS" for p in live):
+        if any(str(p["cause"]).upper() in ("WORKS", "TRAVAUX") for p in live):
             return "Travaux"
         return "Info"
 
@@ -178,9 +196,37 @@ class TraficSensor(SubentryEntity, SensorEntity):
                 "en_cours": sum(1 for p in items if p["en_cours"] and not p["ascenseur"]),
                 "a_venir": sum(1 for p in items if not p["en_cours"] and not p["ascenseur"]),
                 "ascenseurs_en_panne": sum(1 for p in items if p["en_cours"] and p["ascenseur"]),
+                "couleur": d.get("couleur") or "",
+                "couleur_texte": d.get("couleur_texte") or "",
+                "reseau": d.get("reseau") or "",
+                "type_ligne": d.get("type_ligne") or "",
                 "perturbations": items,
             }
         )
+        return attrs
+
+
+class AscenseursSensor(SubentryEntity, SensorEntity):
+    """Pannes d'ascenseur annoncées sur une ligne : état = nombre d'ascenseurs concernés."""
+
+    _attr_icon = "mdi:elevator"
+    _unrecorded_attributes = frozenset({"pannes"})
+
+    @property
+    def _pannes(self) -> list[dict[str, Any]]:
+        return self.slot.get("donnees") or []
+
+    @property
+    def native_value(self) -> int | None:
+        if not self.slot:
+            return None
+        return len({(p["station"], p["emplacement"], p["direction"]) for p in self._pannes})
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        attrs = self.base_attrs()
+        attrs["line_id"] = self.subentry.data.get(CONF_LINE_ID)
+        attrs["pannes"] = self._pannes
         return attrs
 
 

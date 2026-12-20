@@ -2,9 +2,9 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.3.4
+## Dernière version : 1.4.0
 
-**Paris Gare de Lyon : la partie SNCF est enfin proposée.** Dans l'API SNCF, cette gare n'existe que sous son identifiant IDFM, et c'est avec lui que les départs grandes lignes sont donnés. Composteur l'utilise quand aucune gare SNCF distincte n'est trouvée. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+**Tes quatre vues de tableau de bord deviennent des cartes Composteur**, identiques à celles d'avant, avec la voie en plus : tableau des départs, trains d'un trajet, travaux et déviations, ascenseurs. L'intégration garde pour cela tous les détails des API (couleurs de lignes, perturbations, trains déjà partis) et lit les pannes d'ascenseur. Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 
@@ -52,6 +52,10 @@ Les cartes sont servies par l'intégration : rien à ajouter dans les ressources
 | --- | --- |
 | `composteur-departs-card` | Départs en gare, panneau sombre dans les deux thèmes, onglets si plusieurs gares |
 | `composteur-trajet-card` | Trajets SNCF : départ, arrivée, retard, voie, correspondances |
+| `composteur-tableau-card` | Le tableau complet des départs d'une gare : IDFM et grandes lignes, voie, retards, détail des perturbations |
+| `composteur-trains-card` | Trains d'un trajet : en route, déjà arrivés, prochains départs |
+| `composteur-travaux-card` | Travaux et déviations de tes lignes |
+| `composteur-ascenseurs-card` | Ascenseurs en panne par gare (`vue: anciennete` : leur ancienneté) |
 | `composteur-trafic-card` | Info trafic par ligne, perturbations en cours et à venir |
 | `composteur-gare-card` | Infos Gares & Connexions d'une gare |
 | `composteur-sources-card` | Une tuile par source, appui = actualiser |

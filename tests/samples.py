@@ -109,3 +109,21 @@ def sncf_departures(now_paris: datetime) -> dict:
              "stop_point": {"codes": [{"type": "UIC", "value": "87391003"}]}},
         ]
     }
+
+
+def line_reports(now_paris):
+    """Messages Navitia d'une ligne : une panne d'ascenseur et une perturbation ordinaire."""
+    debut = (now_paris - timedelta(days=3)).strftime("%Y%m%dT%H%M%S")
+    fin = (now_paris + timedelta(days=300)).strftime("%Y%m%dT%H%M%S")
+    return {
+        "disruptions": [
+            {
+                "tags": ["Ascenseur"],
+                "reference": "GARES_CONNEXIONS_elevator_1231_x",
+                "application_periods": [{"begin": debut, "end": fin}],
+                "messages": [{"text": "PONT CARDINET Panne de l'ascenseur situé Quai E", "channel": {"types": ["web"]}}],
+                "impacted_objects": [{"pt_object": {"id": "stop_area:IDFM:71475", "name": "Pont Cardinet (Paris)"}}],
+            },
+            {"tags": [], "application_periods": [{"begin": debut, "end": fin}], "messages": []},
+        ]
+    }

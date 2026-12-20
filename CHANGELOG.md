@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.4.0
+
+**Tes quatre vues de tableau de bord deviennent des cartes Composteur, identiques à aujourd'hui, avec la voie en plus.**
+
+Nouvelles cartes (le fichier est chargé par l'intégration, aucune ressource à ajouter) :
+
+- **`composteur-tableau-card`** : le « Tableau SNCF » (départs IDFM et grandes lignes par gare, onglets, modes, compte à rebours, « imminent », détail des perturbations en fenêtre, « service terminé »). La **voie** s'affiche pour les départs SNCF et IDFM.
+- **`composteur-trains-card`** : « Trains Dreux ⇄ Paris » (trains en route avec leur progression, trains déjà arrivés, prochains départs, avertissements). La voie du train est ajoutée.
+- **`composteur-travaux-card`** : « Travaux et déviations » (par ligne : couleur, réseau, sévérité, période, arrêts concernés, barre d'avancement).
+- **`composteur-ascenseurs-card`** : « Ascenseurs en panne » (par gare, filtre par ligne) et, avec `vue: anciennete`, « Ancienneté des pannes ».
+
+Pour que ces cartes aient tout ce que lisaient les anciennes vues, l'intégration apporte :
+
+- **Départs IDFM** : numéro public et couleur de chaque ligne (le « 91 » jaune, le métro 14 violet…), tirés du référentiel ouvert d'IDFM ; opérateur, arrêt, « à quai », note, « dernier départ » ; nombre de lignes dont le service est terminé (`fin_service`).
+- **Départs SNCF** : hall, réseau, nom commercial, code de la ligne, « vélo accepté », CO₂, fraîcheur, « supprimé » et détail des perturbations en cours (effet, cause, messages, période, arrêts touchés). Au moins 40 départs sont demandés pour que les TGV ne soient pas noyés par les métros et les RER.
+- **Trajets** : effet et cause de la perturbation ; les trains déjà partis sont gardés 6 heures (attribut `passes`) pour montrer « en route » et « déjà arrivés ».
+- **Info trafic** : couleur, réseau et type de chaque ligne ; l'état « Travaux » est de nouveau reconnu (la cause arrive en « TRAVAUX »).
+- **Pannes d'ascenseur** : nouvelle source « IDFM ascenseurs » (un capteur « Ascenseurs en panne » par ligne suivie, un bouton Actualiser, intervalle réglable, 60 min par défaut). Ces pannes ne figurent pas dans l'envoi groupé des perturbations : elles viennent des messages de chaque ligne.
+- **Boutons d'actualisation** : les cartes retrouvent le bon bouton de chaque source (l'info trafic n'était pas reconnue par la carte Sources).
+- **Bus** : le nom du réseau n'est plus affiché dans la liste d'ajout quand il ne sert à rien (« Bus 91 » au lieu de « Bus 91 · Seine Orly »).
+
 ## 1.3.4
 
 **Paris Gare de Lyon : la partie SNCF est enfin proposée.**

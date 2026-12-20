@@ -34,6 +34,7 @@
         "data": {
           "idfm_departs_interval": "Départs IDFM : toutes les",
           "idfm_trafic_interval": "Info trafic IDFM : toutes les",
+          "idfm_ascenseurs_interval": "Ascenseurs IDFM : toutes les",
           "sncf_interval": "SNCF : toutes les",
           "night_pause": "Pause de nuit (économise le quota)",
           "night_start": "Début de la pause",
@@ -227,6 +228,9 @@
       },
       "trafic": {
         "name": "Traffic info"
+      },
+      "ascenseurs": {
+        "name": "Lifts out of service"
       },
       "derniere_actualisation": {
         "name": "Last refresh {source}"

@@ -153,6 +153,14 @@ class PrimClient(_Client):
         )
         return parse_stop_monitoring(data)
 
+    async def line_reports(self, line_id: str) -> dict[str, Any]:
+        """Messages d'une ligne (Navitia) : c'est là que se trouvent les pannes d'ascenseur, absentes de l'envoi groupé."""
+        return await self._get(
+            f"{PRIM_BASE}/v2/navitia/line_reports/lines/{line_id}/line_reports",
+            {"count": "200"},
+            headers=self._headers,
+        )
+
     async def disruptions_bulk(self) -> dict[str, Any]:
         """Toutes les perturbations du réseau en un seul appel."""
         return await self._get(f"{PRIM_BASE}/disruptions_bulk/disruptions/v2", headers=self._headers)
@@ -196,11 +204,24 @@ class PrimClient(_Client):
         return out
 
 
+class Departs(list):
+    """Liste de départs, avec le nombre de lignes dont le service est terminé à cet arrêt."""
+
+    fin_service: int = 0
+
+
 def parse_stop_monitoring(data: dict[str, Any]) -> list[dict[str, Any]]:
     """Réponse SIRI-lite → liste de départs normalisés."""
     deliveries = ((data or {}).get("Siri") or {}).get("ServiceDelivery", {}).get("StopMonitoringDelivery") or []
     visits = (deliveries[0] if deliveries else {}).get("MonitoredStopVisit") or []
-    out: list[dict[str, Any]] = []
+    out: list[dict[str, Any]] = Departs()
+    out.fin_service = len(
+        {
+            _val(e.get("LineRef"))
+            for e in (deliveries[0] if deliveries else {}).get("ServiceException") or []
+            if e.get("ServiceStatus") == "afterLastJourney"
+        }
+    )
     for v in visits:
         j = v.get("MonitoredVehicleJourney") or {}
         c = j.get("MonitoredCall") or {}
@@ -225,6 +246,14 @@ def parse_stop_monitoring(data: dict[str, Any]) -> list[dict[str, Any]]:
                 "statut": str(c.get("DepartureStatus") or ""),
                 "mission": _val(j.get("JourneyNote")),
                 "numero": _val((j.get("TrainNumbers") or {}).get("TrainNumberRef")),
+                "operateur": _val(j.get("OperatorRef")),
+                "arret": _val(c.get("StopPointName")),
+                "a_quai": c.get("VehicleAtStop") is True,
+                "note": _val(c.get("CallNote")),
+                "dernier": bool(
+                    re.search(r"dernier", _val(c.get("CallNote")), re.I)
+                    or j.get("FirstOrLastJourney") == "lastServiceOfDay"
+                ),
             }
         )
     out.sort(key=lambda d: d["depart"])
@@ -267,12 +296,18 @@ def parse_lignes(rows: list[dict[str, Any]], mode: str, requete: str = "") -> li
     """Lignes du référentiel → [(identifiant de ligne, libellé)], triées, sans libellé en double."""
     mode_nom = "" if mode == "autre" else MODES_LIGNE[mode][0]
     items = []
+    # Le réseau (« Seine Orly »…) n'est affiché que pour distinguer deux bus de même numéro :
+    # « Bus 91 · Seine Orly » faisait croire à une autre ligne que le 91 de Paris.
+    nb: dict[str, int] = {}
+    for r in rows:
+        c = str(r.get("shortname_line") or r.get("name_line") or "").strip()
+        nb[c] = nb.get(c, 0) + 1
     for r in rows:
         court = str(r.get("shortname_line") or r.get("name_line") or "").strip()
         if not court or not r.get("id_line"):
             continue
         libelle = f"{mode_nom} {court}".strip()
-        if mode == "bus" and r.get("networkname"):
+        if mode == "bus" and r.get("networkname") and nb.get(court, 0) > 1:
             libelle += f" · {r['networkname']}"
         items.append([f"line:IDFM:{r['id_line']}", libelle, court])
     # deux lignes qui s'appellent pareil (les « TER ») : l'identifiant les distingue
@@ -283,6 +318,36 @@ def parse_lignes(rows: list[dict[str, Any]], mode: str, requete: str = "") -> li
     q = requete.strip().lower()
     out.sort(key=lambda x: (q != x[2].lower(), _cle_naturelle(x[2]), x[1]))
     return [(i, lib) for i, lib, _ in out]
+
+
+def _hex(value: Any) -> str:
+    v = str(value or "").lstrip("#")
+    return f"#{v}" if re.fullmatch(r"[0-9a-fA-F]{6}", v) else ""
+
+
+def _type_ligne(mode: Any, sous_mode: Any) -> str:
+    """Nom du mode de transport : « Métro », « Bus », « RER », « Train Transilien »…"""
+    m, sm = str(mode or "").lower(), str(sous_mode or "")
+    if m == "rail":
+        return {"local": "RER", "suburbanRailway": "Train Transilien", "railShuttle": "Navette"}.get(sm, "Train")
+    return {"metro": "Métro", "bus": "Bus", "tram": "Tramway", "cableway": "Câble", "funicular": "Funiculaire"}.get(m, m.capitalize())
+
+
+def parse_apparences(rows: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """Lignes du référentiel → {code: {ligne, couleur, couleur_texte}}."""
+    out: dict[str, dict[str, str]] = {}
+    for r in rows:
+        code = str(r.get("id_line") or "").rsplit(":", 1)[-1]
+        court = str(r.get("shortname_line") or r.get("name_line") or "").strip()
+        if code and court:
+            out[code] = {
+                "ligne": court,
+                "couleur": _hex(r.get("colourweb_hexa")),
+                "couleur_texte": _hex(r.get("textcolourweb_hexa")),
+                "reseau": str(r.get("networkname") or ""),
+                "type": _type_ligne(r.get("transportmode"), r.get("transportsubmode")),
+            }
+    return out
 
 
 class IdfmLignesClient(_Client):
@@ -301,6 +366,21 @@ class IdfmLignesClient(_Client):
             },
         )
         return parse_lignes(data.get("results") or [], mode, requete)
+
+    async def apparences(self, codes: list[str]) -> dict[str, dict[str, str]]:
+        """Numéro public et couleurs des lignes (codes C0xxxx) : « 91 », fond et texte du pictogramme."""
+        if not codes:
+            return {}
+        liste = ",".join(f"'{_q(c)}'" for c in codes)
+        data = await self._get(
+            IDFM_LIGNES_URL,
+            {
+                "where": f"id_line in ({liste})",
+                "select": "id_line,shortname_line,name_line,colourweb_hexa,textcolourweb_hexa,networkname,transportmode,transportsubmode",
+                "limit": "100",
+            },
+        )
+        return parse_apparences(data.get("results") or [])
 
 
 def parse_line_disruptions(bulk: dict[str, Any], line_id: str, now: datetime) -> dict[str, Any]:
@@ -351,6 +431,65 @@ def parse_line_disruptions(bulk: dict[str, Any], line_id: str, now: datetime) ->
         "mode": (line or {}).get("mode") or "",
         "perturbations": items,
     }
+
+
+def _navitia_iso(value: Any) -> str:
+    """« 20261009T062228 » → « 2026-10-09T06:22:28 »."""
+    return parse_navitia_dt(value) or ""
+
+
+def parse_ascenseurs(data: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
+    """Pannes d'ascenseur des messages d'une ligne : une entrée par déclaration (la date de début sert à l'ancienneté)."""
+    out: list[dict[str, Any]] = []
+    vus: set[tuple[str, ...]] = set()
+    today = now.date().isoformat()
+    for d in data.get("disruptions") or []:
+        if "Ascenseur" not in (d.get("tags") or []):
+            continue
+        periode = (d.get("application_periods") or [{}])[0]
+        debut, fin = _navitia_iso(periode.get("begin")), _navitia_iso(periode.get("end"))
+        if fin and fin < now.isoformat():
+            continue
+        web = next(
+            (m for m in d.get("messages") or [] if "web" in ((m.get("channel") or {}).get("types") or [])), None
+        )
+        if not web:
+            continue
+        texte = str(web.get("text") or "")
+        if (jusqu := re.search(r"jusqu'au (\d{4}-\d{2}-\d{2})", texte)) and jusqu.group(1) < today:
+            continue
+        morceaux = texte.split(" Panne de l'ascenseur situé ")
+        pt = next((o.get("pt_object") for o in d.get("impacted_objects") or [] if o.get("pt_object")), None) or {}
+        station = re.sub(r"\s*\([^)]*\)\s*$", "", str(pt.get("name") or ""))
+        if not station:
+            station = morceaux[0] if morceaux[0] != morceaux[0].upper() else morceaux[0].title()
+        reste = re.sub(r",?\s*jusqu'au \d{4}-\d{2}-\d{2}", "", morceaux[1] if len(morceaux) > 1 else "Emplacement non précisé")
+        direction = ""
+        if m := re.match(r"^(.*?),\s*direction\s+(.*)$", reste):
+            reste, direction = m.group(1), m.group(2)
+        ref = str(d.get("reference") or "")
+        source = (
+            "Gares & Connexions"
+            if re.match("GARES_CONNEXIONS", ref, re.I)
+            else "RATP" if re.search("RATP", ref, re.I) else "SNCF" if re.search("SNCF", ref, re.I) else ""
+        )
+        cle = (str(pt.get("id") or station), reste, direction, debut)
+        if cle in vus:
+            continue
+        vus.add(cle)
+        out.append(
+            {
+                "station": station,
+                "emplacement": reste.replace(" <> ", " ↔ "),
+                "direction": direction,
+                "debut": debut,
+                "fin": fin,
+                "source": source,
+                "arret_id": str(pt.get("id") or ""),
+            }
+        )
+    out.sort(key=lambda x: (x["station"], x["emplacement"], x["debut"]))
+    return out
 
 
 class SncfClient(_Client):
@@ -426,10 +565,13 @@ class SncfClient(_Client):
             arr = parse_navitia_dt(last.get("arrival_date_time"))
             base_arr = parse_navitia_dt(last.get("base_arrival_date_time")) or arr
             msgs, status = [], jn.get("status") or ""
+            effet = cause = ""
             for link in jn.get("links") or []:
                 d = disruptions.get(link.get("id"))
                 if d and link.get("type") == "disruption":
                     status = (d.get("severity") or {}).get("effect") or status
+                    effet = (d.get("severity") or {}).get("effect") or effet
+                    cause = str(d.get("cause") or d.get("category") or cause)
                     msgs += [strip_html(m.get("text") or "") for m in d.get("messages") or []]
             out.append(
                 {
@@ -447,6 +589,8 @@ class SncfClient(_Client):
                     "mode": str(info.get("commercial_mode") or ""),
                     "direction": str(info.get("direction") or ""),
                     "statut": _status_fr(status),
+                    "effet": str(effet),
+                    "cause": cause,
                     "messages": [m for m in dict.fromkeys(msgs) if m],
                 }
             )
@@ -471,30 +615,112 @@ class SncfClient(_Client):
     async def departures(self, stop_id: str, count: int) -> list[dict[str, Any]]:
         data = await self._get(
             f"{SNCF_BASE}/stop_areas/{stop_id}/departures",
-            {"count": str(count), "data_freshness": "realtime"},
+            {"count": str(max(count, SNCF_MIN_COUNT)), "data_freshness": "realtime"},
             auth=self._auth,
         )
-        out = []
-        for d in data.get("departures") or []:
-            sdt = d.get("stop_date_time") or {}
-            info = d.get("display_informations") or {}
-            dep = parse_navitia_dt(sdt.get("departure_date_time"))
-            base = parse_navitia_dt(sdt.get("base_departure_date_time")) or dep
-            out.append(
+        return parse_departures(data)
+
+
+# Les départs d'une gare mélangent métro, RER, Transilien et grandes lignes : avec peu de départs,
+# les grandes lignes sont noyées. On en demande toujours au moins autant que l'ancien capteur REST.
+SNCF_MIN_COUNT = 40
+
+_EFFETS_REELS = {
+    "NO_SERVICE", "REDUCED_SERVICE", "SIGNIFICANT_DELAYS", "DETOUR", "MODIFIED_SERVICE", "STOP_MOVED", "ADDITIONAL_SERVICE",
+}
+
+
+def _perturbation(raw: dict[str, Any]) -> dict[str, Any]:
+    """Perturbation Navitia → {id, statut, effet, nom, cause, messages, reel}."""
+    effet = str((raw.get("severity") or {}).get("effect") or "").upper()
+    messages = [strip_html(str(m.get("text") or "")) for m in raw.get("messages") or []]
+    messages = [m for m in dict.fromkeys(messages) if m]
+    statut = str(raw.get("status") or "")
+    # « réelle » : un effet connu, ou une information avec un texte ; ni passée ni future
+    reel = statut.lower() not in {"past", "future"} and (
+        effet in _EFFETS_REELS or (effet == "OTHER_EFFECT" and bool(messages))
+    )
+    periode = ((raw.get("application_periods") or [None])[0]) or {}
+    arrets = []
+    for obj in raw.get("impacted_objects") or []:
+        for st in obj.get("impacted_stops") or []:
+            effet_arret = str(st.get("stop_time_effect") or "").lower()
+            if not effet_arret or effet_arret == "unchanged":
+                continue
+            arrets.append(
                 {
-                    "depart": dep,
-                    "depart_prevu": base,
-                    "retard": _minutes(base, dep),
-                    "numero": _train_number(info),
-                    "voie": "",
-                    "uic": _uic(d.get("stop_point")),
-                    "mode": str(info.get("commercial_mode") or ""),
-                    "ligne": str(info.get("code") or info.get("label") or ""),
-                    "destination": str(info.get("direction") or "").split(" (")[0],
-                    "statut": _status_fr(str(sdt.get("data_freshness") or "")),
+                    "nom": str((st.get("stop_point") or {}).get("name") or ""),
+                    "effet": effet_arret,
+                    "prevu": str(st.get("base_departure_time") or st.get("base_arrival_time") or ""),
+                    "modifie": str(st.get("amended_departure_time") or st.get("amended_arrival_time") or ""),
+                    "cause": str(st.get("cause") or ""),
                 }
             )
-        return out
+    return {
+        "id": str(raw.get("id") or raw.get("disruption_id") or ""),
+        "statut": statut,
+        "effet": effet,
+        "nom": str((raw.get("severity") or {}).get("name") or ""),
+        "cause": str(raw.get("cause") or raw.get("category") or ""),
+        "messages": messages,
+        "debut": str(periode.get("begin") or ""),
+        "fin": str(periode.get("end") or ""),
+        "maj": str(raw.get("updated_at") or ""),
+        "arrets": arrets[:8],
+        "reel": reel,
+    }
+
+
+def parse_departures(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Réponse Navitia « departures » → départs normalisés, avec les détails que l'API fournit."""
+    perturbations = {}
+    for raw in data.get("disruptions") or []:
+        p = _perturbation(raw)
+        if p["id"]:
+            perturbations[p["id"]] = p
+    out = []
+    for d in data.get("departures") or []:
+        sdt = d.get("stop_date_time") or {}
+        info = d.get("display_informations") or {}
+        stop = d.get("stop_point") or {}
+        dep = parse_navitia_dt(sdt.get("departure_date_time"))
+        base = parse_navitia_dt(sdt.get("base_departure_date_time")) or dep
+        adds = [str(x) for x in sdt.get("additional_informations") or []]
+        liens = [
+            perturbations[link["id"]]
+            for link in info.get("links") or []
+            if link.get("type") == "disruption" or link.get("rel") == "disruptions"
+            if link.get("id") in perturbations
+        ]
+        modes = ((d.get("route") or {}).get("physical_modes") or [{}])[0]
+        co2 = (modes.get("co2_emission_rate") or {}).get("value")
+        nom = str(info.get("name") or "")
+        direction = str(info.get("direction") or "")
+        reseau = str(info.get("network") or "")
+        out.append(
+            {
+                "depart": dep,
+                "depart_prevu": base,
+                "retard": _minutes(base, dep),
+                "numero": _train_number(info),
+                "voie": _clean_platform(str(sdt.get("platform") or stop.get("platform_code") or "")),
+                "uic": _uic(stop),
+                "mode": str(info.get("commercial_mode") or ""),
+                "ligne": str(info.get("code") or info.get("label") or ""),
+                "destination": direction.split(" (")[0],
+                "statut": _status_fr(str(sdt.get("data_freshness") or "")),
+                "annule": any(re.search("deleted", a, re.I) for a in adds),
+                "fraicheur": str(sdt.get("data_freshness") or ""),
+                "hall": str(stop.get("name") or ""),
+                "reseau": "" if reseau.lower() == "default network" else reseau,
+                "nom": nom if nom.upper() != direction.upper() else "",
+                "velo": "has_bike_accepted" in (info.get("equipments") or []),
+                "co2": float(co2) if co2 else 0,
+                "perturbation": any(p["reel"] for p in liens),
+                "perturbations": [p for p in liens if p["reel"]],
+            }
+        )
+    return out
 
 
 def _uic(stop: dict[str, Any] | None) -> str:
