@@ -2,11 +2,9 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.3.0
+## Dernière version : 1.3.1
 
-**Ajout par type, en une fois.** Une gare s'ajoute d'un seul geste : tu tapes un nom, Composteur ajoute les départs IDFM, les départs SNCF avec la voie et les infos de la gare dans un seul appareil. Une ligne s'ajoute en choisissant un mode puis la ligne dans une liste, et un trajet peut créer l'aller et le retour d'un coup. Tes anciennes gares sont fusionnées automatiquement au premier démarrage.
-
-**Breaking change :** les capteurs « Prochain départ » d'une gare deviennent « Prochain départ IDFM » et « Prochain départ SNCF » ; pense à mettre à jour tes cartes. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+**Correctif : la recherche SNCF ne trouvait plus rien.** Les gares SNCF ont des identifiants de formes variées ; la 1.1.1 en écartait certaines, d'où « gare introuvable » pour un trajet et des gares sans partie SNCF. Tous les arrêts de la couverture SNCF sont de nouveau proposés. Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 

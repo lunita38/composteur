@@ -80,7 +80,7 @@ def _repli(cle: str, nom: str) -> dict[str, Any]:
     return {
         "name": nom,
         "idfm": None,
-        "sncf": {"id": ident} if ident.startswith("stop_area:SNCF:") else None,
+        "sncf": {"id": ident} if ident.startswith("stop_area:") and "IDFM:" not in ident else None,
         "lon": None,
         "lat": None,
     }

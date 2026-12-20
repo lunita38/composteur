@@ -408,3 +408,18 @@ async def test_ajout_ligne_de_bus(hass: HomeAssistant):
     assert res["type"] is FlowResultType.CREATE_ENTRY and res["title"] == "Bus 72 · La Défense - Saint Cloud"
     sub = next(iter(entry.subentries.values()))
     assert sub.data["line_id"] == "line:IDFM:C01107"
+
+
+def test_identifiants_gares_sncf_de_formes_variees():
+    """Vu chez Luna : les gares SNCF ont des identifiants stop_area:SNC:FR::LMU:… (pas seulement stop_area:SNCF:…)."""
+    from custom_components.composteur.api import parse_gare_candidates
+
+    objs = [
+        {"id": "stop_area:SNC:FR::LMU:95203eb0-cb0a-11e8-8bfa-f784c1c7c611:", "name": "Paris Montparnasse"},
+        {"id": "stop_area:IDFM:411493", "name": "Dreux"},
+        {"id": "autre:chose", "name": "Ignoré"},
+    ]
+    out = parse_gare_candidates(objs)
+    assert [c["kind"] for c in out] == ["sncf", "idfm"]
+    assert out[0]["id"].startswith("stop_area:SNC:FR::LMU:")
+    assert out[1]["raw_id"] == "stop_area:IDFM:411493"

@@ -126,9 +126,12 @@ def parse_gare_candidates(objects: list[dict[str, Any]]) -> list[dict[str, Any]]
             continue
         lon, lat = _coord_of(obj)
         if m := re.match(r"stop_area:IDFM:(\d+)$", oid):
-            out.append({"kind": "idfm", "id": f"STIF:StopArea:SP:{m.group(1)}:", "name": name, "lon": lon, "lat": lat})
-        elif oid.startswith("stop_area:SNCF:"):
-            out.append({"kind": "sncf", "id": oid, "name": name, "lon": lon, "lat": lat})
+            out.append(
+                {"kind": "idfm", "id": f"STIF:StopArea:SP:{m.group(1)}:", "raw_id": oid, "name": name, "lon": lon, "lat": lat}
+            )
+        elif oid.startswith("stop_area:"):
+            # Les gares SNCF ont des identifiants de formes variées (stop_area:SNCF:…, stop_area:SNC:FR::LMU:…).
+            out.append({"kind": "sncf", "id": oid, "raw_id": oid, "name": name, "lon": lon, "lat": lat})
     return out
 
 
@@ -352,8 +355,9 @@ class SncfClient(_Client):
         return parse_gare_candidates(data.get("places") or [])
 
     async def search(self, query: str) -> list[tuple[str, str]]:
-        """Gares SNCF seules (les arrêts IDFM n'ont ni départs grandes lignes ni code UIC)."""
-        return [(c["id"], c["name"]) for c in await self.places(query) if c["kind"] == "sncf"]
+        """Tous les arrêts de la couverture SNCF : un trajet peut partir d'un arrêt à identifiant IDFM
+        (Dreux, par exemple), le filtre trop strict de la 1.1.1 les écartait."""
+        return [(c["raw_id"], c["name"]) for c in await self.places(query)]
 
     async def journeys(self, from_id: str, to_id: str, when: datetime, count: int) -> list[dict[str, Any]]:
         """Trains directs ou avec correspondance à partir de « when »."""
