@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import asyncio
 from datetime import datetime
 import html
@@ -19,6 +21,8 @@ RER = {"C01742", "C01743", "C01727", "C01728", "C01729"}
 TRANSILIEN = {"C01730", "C01731", "C01736", "C01737", "C01738", "C01739", "C01740", "C01741", "C01744"}
 METRO = {f"C0{n}" for n in range(1371, 1388)}
 TRAM = {f"C0{n}" for n in range(1389, 1400)} | {"C01774", "C01795", "C01843", "C01999", "C02317", "C02528"}
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class ApiError(Exception):
@@ -160,7 +164,16 @@ class PrimClient(_Client):
             [("q", query), ("type[]", "stop_area"), ("count", "20")],
             headers=self._headers,
         )
-        return parse_gare_candidates(data.get("pt_objects") or [])
+        brut = data.get("pt_objects") or []
+        cands = parse_gare_candidates(brut)
+        _LOGGER.warning(
+            "Recherche PRIM « %s » : %d résultat(s) bruts %s, %d retenu(s)",
+            query,
+            len(brut),
+            [(o.get("embedded_type"), o.get("id")) for o in brut[:8]],
+            len(cands),
+        )
+        return cands
 
     async def search(self, query: str, kind: str) -> list[tuple[str, str]]:
         """Recherche d'arrêts (kind='stop_area') ou de lignes (kind='line') : [(id, libellé)]."""
@@ -352,7 +365,16 @@ class SncfClient(_Client):
         data = await self._get(
             f"{SNCF_BASE}/places", [("q", query), ("type[]", "stop_area"), ("count", "20")], auth=self._auth
         )
-        return parse_gare_candidates(data.get("places") or [])
+        brut = data.get("places") or []
+        cands = parse_gare_candidates(brut)
+        _LOGGER.warning(
+            "Recherche SNCF « %s » : %d résultat(s) bruts %s, %d retenu(s)",
+            query,
+            len(brut),
+            [(o.get("embedded_type"), o.get("id")) for o in brut[:8]],
+            len(cands),
+        )
+        return cands
 
     async def search(self, query: str) -> list[tuple[str, str]]:
         """Tous les arrêts de la couverture SNCF : un trajet peut partir d'un arrêt à identifiant IDFM
