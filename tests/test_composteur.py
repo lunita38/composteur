@@ -9,15 +9,34 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.composteur import api
+from custom_components.composteur import matching
 from custom_components.composteur.const import DOMAIN
 
 from . import samples
 
 SIRI = (Path(__file__).parent / "fixtures" / "siri_et.xml").read_bytes()
+
+MONTPARNASSE = [
+    {"kind": "sncf", "id": "stop_area:SNCF:87391003", "name": "Paris Montparnasse Hall 1 - 2 (Paris)", "lon": 2.3198, "lat": 48.8409},
+    {"kind": "idfm", "id": "STIF:StopArea:SP:71139:", "name": "Gare Montparnasse (Paris 14e)", "lon": 2.3207, "lat": 48.8412},
+]
+GARE_DE_LYON = [
+    {"kind": "sncf", "id": "stop_area:SNCF:87686006", "name": "Paris Gare de Lyon (Paris)", "lon": 2.3735, "lat": 48.8449},
+    {"kind": "idfm", "id": "STIF:StopArea:SP:73626:", "name": "Gare de Lyon (Paris 12e)", "lon": 2.3732, "lat": 48.8443},
+    {"kind": "idfm", "id": "STIF:StopArea:SP:99999:", "name": "Gare de Lyon - Diderot", "lon": 2.3757, "lat": 48.8461},
+]
+
+
+def _places(query_to_results):
+    async def places(self, query):
+        return query_to_results.get(query, [])
+    return places
+
 
 
 def test_parse_stop_monitoring():
@@ -63,9 +82,12 @@ async def _setup(hass: HomeAssistant):
         assert res["type"] is FlowResultType.CREATE_ENTRY, res
         await hass.async_block_till_done()
 
-    await add("gare_idfm", [{"recherche": "x", "manuel": True}, {"stop_id": "STIF:StopArea:SP:71139:", "name": "Montparnasse"}])
+    with (
+        patch.object(api.SncfClient, "places", AsyncMock(return_value=MONTPARNASSE)),
+        patch.object(api.PrimClient, "places", AsyncMock(return_value=MONTPARNASSE[1:])),
+    ):
+        await add("gare", [{"recherche": "Montparnasse"}, {"choix": "0"}])
     await add("ligne_idfm", [{"recherche": "x", "manuel": True}, {"line_id": "line:IDFM:C01384", "name": "Métro 14"}])
-    await add("gare_sncf", [{"recherche": "x", "manuel": True}, {"stop_id": "stop_area:SNC:FR::LMU:mp:", "name": "Paris Montparnasse"}])
     with patch.object(api.SncfClient, "search", AsyncMock(return_value=[("stop_area:SNC:dreux", "Dreux")])):
         await add(
             "trajet_sncf",
@@ -121,6 +143,7 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
 
         gare = next(s for s in states.values() if s.attributes.get("stop_id") == "STIF:StopArea:SP:71139:")
         assert len(gare.attributes["departs"]) == 3
+        assert er.async_get(hass).async_get(gare.entity_id).unique_id.endswith("_prochain_depart_idfm")
 
         trajet = next(s for s in states.values() if "trains" in s.attributes)
         t0 = trajet.attributes["trains"][0]
@@ -128,8 +151,16 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
         assert t0["messages"] == ["Retard dû à un incident"] and t0["statut"] == "retardé"
         assert trajet.attributes["voie"] == "4"
 
-        gsncf = next(s for s in states.values() if s.attributes.get("stop_id") == "stop_area:SNC:FR::LMU:mp:")
+        gsncf = next(s for s in states.values() if s.attributes.get("stop_id") == "stop_area:SNCF:87391003")
         assert gsncf.attributes["departs"][0]["voie"] == "5" and gsncf.attributes["departs"][0]["numero"] == "8572"
+        assert er.async_get(hass).async_get(gsncf.entity_id).unique_id.endswith("_prochain_depart_sncf")
+
+        # Une seule gare ajoutée : un seul appareil, avec les départs IDFM, SNCF et les infos gare.
+        dev = dr.async_get(hass)
+        ent = er.async_get(hass)
+        appareil = ent.async_get(gare.entity_id).device_id
+        assert ent.async_get(gsncf.entity_id).device_id == appareil
+        assert dev.async_get(appareil).name == "Paris Montparnasse"
 
         infos = next(s for s in states.values() if "ascenseurs" in s.attributes)
         assert infos.state == "1"  # un ascenseur en panne
@@ -189,3 +220,146 @@ def test_filtre_uic_multivalue():
     assert api._in("gare_code_uic", ["87686006"]) == "gare_code_uic in ('87686006')"
     # Une apostrophe est doublée, pas injectée.
     assert api._in("uic", ["a'b"]) == "uic in ('a''b')"
+
+
+def test_rapprochement_montparnasse_et_gare_de_lyon():
+    gares = matching.grouper(MONTPARNASSE)
+    assert len(gares) == 1
+    assert gares[0]["name"] == "Paris Montparnasse"
+    assert gares[0]["sncf"]["id"] == "stop_area:SNCF:87391003"
+    assert gares[0]["idfm"]["id"] == "STIF:StopArea:SP:71139:"
+
+    # L'arrêt de bus « Gare de Lyon - Diderot » partage le mot « lyon » et reste à moins de 800 m,
+    # mais le vrai arrêt multimodal, plus proche, passe avant : il ne doit pas être pris pour lui.
+    gares = matching.grouper(GARE_DE_LYON)
+    liee = gares[0]
+    assert liee["sncf"] and liee["idfm"]["id"] == "STIF:StopArea:SP:73626:"
+    seul = gares[1]
+    assert seul["sncf"] is None and seul["idfm"]["id"] == "STIF:StopArea:SP:99999:"
+
+
+def test_rapprochement_refuse_le_trop_loin_et_les_noms_differents():
+    loin = {"kind": "idfm", "id": "STIF:StopArea:SP:1:", "name": "Gare Montparnasse (Lyon)", "lon": 4.83, "lat": 45.76}
+    autre = {"kind": "idfm", "id": "STIF:StopArea:SP:2:", "name": "Gare du Nord (Paris 10e)", "lon": 2.3207, "lat": 48.8412}
+    gares = matching.grouper([MONTPARNASSE[0], loin, autre])
+    assert gares[0]["sncf"] and gares[0]["idfm"] is None  # ni trop loin, ni un autre nom
+    assert len(gares) == 3
+
+
+def test_noms_propres():
+    assert matching.nom_propre("Paris Montparnasse Hall 1 - 2 (Paris)") == "Paris Montparnasse"
+    assert matching.nom_propre("Gare de Lyon (Paris 12e)") == "Gare de Lyon"
+    assert matching.mots("Gare du Nord (Paris 10e)") == {"nord"}
+    assert matching.mots("Paris Gare de Lyon") == matching.mots("Gare de Lyon (Paris 12e)") == {"lyon"}
+
+
+def _ancienne(titre, kind, ident):
+    from homeassistant.config_entries import ConfigSubentryData
+
+    return ConfigSubentryData(
+        data={"stop_id": ident, "name": titre}, subentry_type=kind, title=titre, unique_id=ident
+    )
+
+
+async def test_fusion_des_anciennes_gares(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    """Montparnasse (IDFM) et Gare de Lyon (IDFM + SNCF enregistrée par erreur avec un id IDFM) → 2 gares."""
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to("2026-12-20T09:00:00+00:00")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"prim_key": "p", "sncf_key": "s"},
+        subentries_data=[
+            _ancienne("Gare Montparnasse (Paris)", "gare_idfm", "STIF:StopArea:SP:71139:"),
+            _ancienne("Gare de Lyon (Paris)", "gare_idfm", "STIF:StopArea:SP:73626:"),
+            _ancienne("Gare de Lyon (Paris)", "gare_sncf", "stop_area:IDFM:73626"),
+        ],
+    )
+    entry.add_to_hass(hass)
+    resultats = {"Gare Montparnasse": MONTPARNASSE, "Gare de Lyon": GARE_DE_LYON}
+    m = _mocks(dt_util.utcnow(), dt_util.now().replace(tzinfo=None, microsecond=0))
+    with contextlib.ExitStack() as stack:
+        for p in m:
+            stack.enter_context(p)
+        stack.enter_context(patch.object(api.SncfClient, "places", _places(resultats)))
+        stack.enter_context(patch.object(api.PrimClient, "places", _places({})))
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    subs = list(entry.subentries.values())
+    assert sorted(s.subentry_type for s in subs) == ["gare", "gare"]
+    par_nom = {s.title: s.data for s in subs}
+    assert set(par_nom) == {"Paris Montparnasse", "Paris Gare de Lyon"}
+    assert par_nom["Paris Montparnasse"]["sncf_id"] == "stop_area:SNCF:87391003"
+    assert par_nom["Paris Gare de Lyon"]["sncf_id"] == "stop_area:SNCF:87686006"
+    assert par_nom["Paris Gare de Lyon"]["idfm_id"] == "STIF:StopArea:SP:73626:"
+    # les trois anciennes sous-entrées ont disparu, leurs entités avec elles
+    assert not [s for s in hass.states.async_all("sensor") if "gare_idfm" in str(s.attributes.get("type"))]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_fusion_reportee_si_une_api_ne_repond_pas(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    """Pas de fusion à moitié : si la recherche échoue, les anciennes gares restent telles quelles."""
+    await hass.config.async_set_time_zone("Europe/Paris")
+    freezer.move_to("2026-12-20T09:00:00+00:00")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"prim_key": "p", "sncf_key": "s"},
+        subentries_data=[_ancienne("Gare Montparnasse (Paris)", "gare_idfm", "STIF:StopArea:SP:71139:")],
+    )
+    entry.add_to_hass(hass)
+    m = _mocks(dt_util.utcnow(), dt_util.now().replace(tzinfo=None, microsecond=0))
+    with contextlib.ExitStack() as stack:
+        for p in m:
+            stack.enter_context(p)
+        stack.enter_context(patch.object(api.SncfClient, "places", AsyncMock(side_effect=api.ApiError("HTTP 500"))))
+        stack.enter_context(patch.object(api.PrimClient, "places", AsyncMock(return_value=[])))
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert [s.subentry_type for s in entry.subentries.values()] == ["gare_idfm"]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_ajout_gare_sans_cle_sncf(hass: HomeAssistant):
+    """Avec la seule clé IDFM, la gare est proposée avec ses départs IDFM, sans promettre le reste."""
+    from custom_components.composteur.config_flow import GareFlow
+
+    entry = MockConfigEntry(domain=DOMAIN, data={"prim_key": "p"})
+    entry.add_to_hass(hass)
+    flow = GareFlow()
+    flow.hass = hass
+    flow.handler = (entry.entry_id, "gare")
+    gares = matching.grouper(MONTPARNASSE)
+    assert flow._libelle(gares[0]) == "Paris Montparnasse · IDFM"
+    assert flow._utile(gares[0])
+
+    entry2 = MockConfigEntry(domain=DOMAIN, data={"sncf_key": "s"})
+    entry2.add_to_hass(hass)
+    flow2 = GareFlow()
+    flow2.hass = hass
+    flow2.handler = (entry2.entry_id, "gare")
+    assert flow2._libelle(gares[0]) == "Paris Montparnasse · SNCF + infos gare"
+
+
+async def test_ajout_trajet_aller_retour(hass: HomeAssistant):
+    with patch("custom_components.composteur.config_flow._check_keys", AsyncMock(return_value={})):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {"prim_key": "", "sncf_key": "sncf-test"})
+    entry = result["result"]
+    await hass.async_block_till_done()
+    paris = [("stop_area:SNCF:87391003", "Paris Montparnasse")]
+    dreux = [("stop_area:SNCF:87393009", "Dreux")]
+    with patch.object(api.SncfClient, "search", AsyncMock(side_effect=lambda q: dreux if q == "Dreux" else paris)):
+        res = await hass.config_entries.subentries.async_init((entry.entry_id, "trajet_sncf"), context={"source": SOURCE_USER})
+        res = await hass.config_entries.subentries.async_configure(res["flow_id"], {"depart": "Dreux", "arrivee": "Paris"})
+        res = await hass.config_entries.subentries.async_configure(
+            res["flow_id"],
+            {
+                "from_id": "stop_area:SNCF:87393009", "to_id": "stop_area:SNCF:87391003",
+                "start_time": "06:00:00", "end_time": "23:00:00", "count": 5, "retour": True,
+            },
+        )
+    assert res["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    titres = sorted(s.title for s in entry.subentries.values())
+    assert titres == ["Dreux → Paris Montparnasse (06:00-23:00)", "Paris Montparnasse → Dreux (06:00-23:00)"]

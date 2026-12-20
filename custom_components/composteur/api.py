@@ -104,6 +104,34 @@ class _Client:
             raise ApiError(str(err) or type(err).__name__) from err
 
 
+def _coord_of(obj: dict[str, Any]) -> tuple[float | None, float | None]:
+    """(lon, lat) d'un objet Navitia : la position est dans le sous-objet « stop_area »."""
+    coord = ((obj.get("stop_area") or {}).get("coord")) or obj.get("coord") or {}
+    try:
+        return float(coord["lon"]), float(coord["lat"])
+    except (KeyError, TypeError, ValueError):
+        return None, None
+
+
+def parse_gare_candidates(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Objets Navitia (« places » ou « pt_objects ») → candidats de gare, SNCF et IDFM mélangés.
+
+    La couverture SNCF contient aussi les arrêts IDFM (stop_area:IDFM:N) : on les reconnaît à
+    leur identifiant plutôt que de les prendre pour des gares.
+    """
+    out: list[dict[str, Any]] = []
+    for obj in objects:
+        oid, name = str(obj.get("id") or ""), str(obj.get("name") or "")
+        if not name:
+            continue
+        lon, lat = _coord_of(obj)
+        if m := re.match(r"stop_area:IDFM:(\d+)$", oid):
+            out.append({"kind": "idfm", "id": f"STIF:StopArea:SP:{m.group(1)}:", "name": name, "lon": lon, "lat": lat})
+        elif oid.startswith("stop_area:SNCF:"):
+            out.append({"kind": "sncf", "id": oid, "name": name, "lon": lon, "lat": lat})
+    return out
+
+
 class PrimClient(_Client):
     """API PRIM : prochains passages, perturbations groupées, recherche Navitia."""
 
@@ -122,6 +150,15 @@ class PrimClient(_Client):
         """Toutes les perturbations du réseau en un seul appel."""
         return await self._get(f"{PRIM_BASE}/disruptions_bulk/disruptions/v2", headers=self._headers)
 
+    async def places(self, query: str) -> list[dict[str, Any]]:
+        """Arrêts d'Île-de-France correspondant au nom, avec leur position."""
+        data = await self._get(
+            f"{PRIM_BASE}/v2/navitia/pt_objects",
+            [("q", query), ("type[]", "stop_area"), ("count", "20")],
+            headers=self._headers,
+        )
+        return parse_gare_candidates(data.get("pt_objects") or [])
+
     async def search(self, query: str, kind: str) -> list[tuple[str, str]]:
         """Recherche d'arrêts (kind='stop_area') ou de lignes (kind='line') : [(id, libellé)]."""
         data = await self._get(
@@ -137,7 +174,9 @@ class PrimClient(_Client):
                 if m:
                     out.append((f"STIF:StopArea:SP:{m.group(1)}:", name))
             elif oid.startswith("line:"):
-                out.append((oid, name))
+                # « 14 » seul ne dit pas si c'est un métro ou un bus : on ajoute le mode.
+                mode = str((((obj.get("line") or {}).get("commercial_mode")) or {}).get("name") or "")
+                out.append((oid, f"{mode} {name}".strip() if mode and mode.lower() not in name.lower() else name))
         return out
 
 
@@ -239,20 +278,16 @@ class SncfClient(_Client):
         super().__init__(session)
         self._auth = aiohttp.BasicAuth(key, "")
 
-    async def search(self, query: str) -> list[tuple[str, str]]:
-        """Gares SNCF. La couverture « sncf » contient aussi les arrêts IDFM
-        (stop_area:IDFM:…), qui n'ont ni code UIC ni départs grandes lignes :
-        on ne garde que les gares SNCF tant qu'il y en a."""
+    async def places(self, query: str) -> list[dict[str, Any]]:
+        """Gares SNCF et arrêts IDFM correspondant au nom, avec leur position."""
         data = await self._get(
             f"{SNCF_BASE}/places", [("q", query), ("type[]", "stop_area"), ("count", "20")], auth=self._auth
         )
-        trouves = [
-            (str(p["id"]), str(p.get("name") or p["id"]))
-            for p in data.get("places") or []
-            if str(p.get("id", "")).startswith("stop_area:")
-        ]
-        sncf = [(i, n) for i, n in trouves if ":SNCF:" in i]
-        return sncf or trouves
+        return parse_gare_candidates(data.get("places") or [])
+
+    async def search(self, query: str) -> list[tuple[str, str]]:
+        """Gares SNCF seules (les arrêts IDFM n'ont ni départs grandes lignes ni code UIC)."""
+        return [(c["id"], c["name"]) for c in await self.places(query) if c["kind"] == "sncf"]
 
     async def journeys(self, from_id: str, to_id: str, when: datetime, count: int) -> list[dict[str, Any]]:
         """Trains directs ou avec correspondance à partir de « when »."""

@@ -29,10 +29,14 @@ from .const import (
     CONF_COUNT,
     CONF_END,
     CONF_FROM,
+    CONF_IDFM_ID,
     CONF_LINE_ID,
+    CONF_LAT,
+    CONF_LON,
     CONF_NIGHT_END,
     CONF_NIGHT_PAUSE,
     CONF_NIGHT_START,
+    CONF_SNCF_ID,
     CONF_START,
     CONF_STOP_ID,
     CONF_TO,
@@ -44,6 +48,7 @@ from .const import (
     SRC_IDFM_TRAFIC,
     SRC_SNCF,
     SRC_SNCF_VOIES,
+    SUB_GARE,
     SUB_GARE_IDFM,
     SUB_GARE_SNCF,
     SUB_LIGNE_IDFM,
@@ -84,9 +89,18 @@ class ComposteurCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
         self._forced = False
         self.data = {}
 
+    def target(self, sub: ConfigSubentry) -> str | None:
+        """Identifiant que cette source interroge pour la sous-entrée, ou None si elle n'est pas concernée.
+
+        Une « gare » unifiée porte les deux identifiants (IDFM et SNCF) : chaque source prend le sien.
+        """
+        if sub.subentry_type not in self.subentry_types:
+            return None
+        return sub.data.get(CONF_STOP_ID) or sub.data.get(CONF_LINE_ID)
+
     @property
     def subentries(self) -> list[ConfigSubentry]:
-        return [s for s in self.config_entry.subentries.values() if s.subentry_type in self.subentry_types]
+        return [s for s in self.config_entry.subentries.values() if self.target(s)]
 
     async def async_load(self) -> None:
         """Recharge la mémoire du dernier démarrage (évite un écran vide ou un 429 au démarrage)."""
@@ -170,17 +184,22 @@ class ComposteurCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
 
 class IdfmDepartsCoordinator(ComposteurCoordinator):
     source = SRC_IDFM_DEPARTS
-    subentry_types = (SUB_GARE_IDFM,)
+    subentry_types = (SUB_GARE_IDFM, SUB_GARE)
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: PrimClient) -> None:
         super().__init__(hass, entry, minutes)
         self.client = client
 
+    def target(self, sub: ConfigSubentry) -> str | None:
+        if sub.subentry_type == SUB_GARE:
+            return sub.data.get(CONF_IDFM_ID) or None
+        return super().target(sub)
+
     async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for sub in subs:
             try:
-                out[sub.subentry_id] = await self.client.stop_monitoring(sub.data[CONF_STOP_ID])
+                out[sub.subentry_id] = await self.client.stop_monitoring(self.target(sub))
             except AuthError:
                 raise
             except ApiError as err:
@@ -191,6 +210,9 @@ class IdfmDepartsCoordinator(ComposteurCoordinator):
 class IdfmTraficCoordinator(ComposteurCoordinator):
     source = SRC_IDFM_TRAFIC
     subentry_types = (SUB_LIGNE_IDFM,)
+
+    def target(self, sub: ConfigSubentry) -> str | None:
+        return sub.data.get(CONF_LINE_ID) if sub.subentry_type == SUB_LIGNE_IDFM else None
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: PrimClient) -> None:
         super().__init__(hass, entry, minutes)
@@ -204,20 +226,27 @@ class IdfmTraficCoordinator(ComposteurCoordinator):
 
 class SncfCoordinator(ComposteurCoordinator):
     source = SRC_SNCF
-    subentry_types = (SUB_TRAJET_SNCF, SUB_GARE_SNCF)
+    subentry_types = (SUB_TRAJET_SNCF, SUB_GARE_SNCF, SUB_GARE)
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: SncfClient) -> None:
         super().__init__(hass, entry, minutes)
         self.client = client
+
+    def target(self, sub: ConfigSubentry) -> str | None:
+        if sub.subentry_type == SUB_GARE:
+            return sub.data.get(CONF_SNCF_ID) or None
+        if sub.subentry_type == SUB_TRAJET_SNCF:
+            return sub.data.get(CONF_FROM)
+        return super().target(sub)
 
     async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
         out: dict[str, Any] = {}
         now = dt_util.now().replace(tzinfo=None, microsecond=0)
         for sub in subs:
             try:
-                if sub.subentry_type == SUB_GARE_SNCF:
+                if sub.subentry_type in (SUB_GARE_SNCF, SUB_GARE):
                     out[sub.subentry_id] = await self.client.departures(
-                        sub.data[CONF_STOP_ID], int(sub.data.get(CONF_COUNT, 20))
+                        self.target(sub), int(sub.data.get(CONF_COUNT, 20))
                     )
                 else:
                     out[sub.subentry_id] = await self._trajet(sub, now)
@@ -247,7 +276,12 @@ class GaresInfosCoordinator(ComposteurCoordinator):
     """Infos Gares & Connexions (ouvert, sans clé) : ascenseurs, horaires, guichets, services, accessibilité, propreté."""
 
     source = SRC_GARES_INFOS
-    subentry_types = (SUB_GARE_SNCF,)
+    subentry_types = (SUB_GARE_SNCF, SUB_GARE)
+
+    def target(self, sub: ConfigSubentry) -> str | None:
+        if sub.subentry_type == SUB_GARE:
+            return sub.data.get(CONF_SNCF_ID) or None
+        return super().target(sub)
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, sncf: SncfClient, gc: GaresConnexionsClient) -> None:
         super().__init__(hass, entry, minutes)
@@ -263,7 +297,10 @@ class GaresInfosCoordinator(ComposteurCoordinator):
         """
         if sub.subentry_id in self._resolved:
             return self._resolved[sub.subentry_id]
-        point = await self._sncf.stop_area_coord(sub.data[CONF_STOP_ID])
+        if sub.data.get(CONF_LON) is not None and sub.data.get(CONF_LAT) is not None:
+            point = (float(sub.data[CONF_LON]), float(sub.data[CONF_LAT]))  # déjà connue : un appel de moins
+        else:
+            point = await self._sncf.stop_area_coord(self.target(sub))
         if point is None:
             raise ApiError("position de la gare inconnue")
         found = await self._gc.resolve_point(*point)
@@ -317,7 +354,10 @@ class SncfVoiesCoordinator(DataUpdateCoordinator[dict[str, str]]):
     @property
     def subentries(self) -> list[ConfigSubentry]:
         return [
-            s for s in self.config_entry.subentries.values() if s.subentry_type in (SUB_TRAJET_SNCF, SUB_GARE_SNCF)
+            s
+            for s in self.config_entry.subentries.values()
+            if s.subentry_type in (SUB_TRAJET_SNCF, SUB_GARE_SNCF)
+            or (s.subentry_type == SUB_GARE and s.data.get(CONF_SNCF_ID))
         ]
 
     async def async_load(self) -> None:

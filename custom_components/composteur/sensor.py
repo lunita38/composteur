@@ -15,8 +15,10 @@ from homeassistant.util import dt as dt_util
 from . import ComposteurConfigEntry
 from .const import (
     CONF_LINE_ID,
-    CONF_STOP_ID,
     SRC_GARES_INFOS,
+    SRC_IDFM_DEPARTS,
+    SRC_SNCF,
+    SUB_GARE,
     SUB_GARE_IDFM,
     SUB_GARE_SNCF,
     SUB_LIGNE_IDFM,
@@ -42,6 +44,10 @@ async def async_setup_entry(
                 ent = TraficSensor(coord, sub, "trafic")
             elif sub.subentry_type == SUB_TRAJET_SNCF:
                 ent = NextSensor(coord, sub, "prochain_train", "trains")
+            elif sub.subentry_type == SUB_GARE:
+                # Une gare, deux sources de départs : un capteur chacune, dans le même appareil.
+                key = "prochain_depart_idfm" if coord.source == SRC_IDFM_DEPARTS else "prochain_depart_sncf"
+                ent = NextSensor(coord, sub, key, "departs")
             elif sub.subentry_type in (SUB_GARE_IDFM, SUB_GARE_SNCF):
                 ent = NextSensor(coord, sub, "prochain_depart", "departs")
             else:
@@ -62,7 +68,7 @@ class NextSensor(SubentryEntity, SensorEntity):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         # Trains SNCF : la voie vient des départs IDFM (même numéro de train), suivre leurs mises à jour.
-        if self.subentry.subentry_type in (SUB_TRAJET_SNCF, SUB_GARE_SNCF):
+        if self.coordinator.source == SRC_SNCF:
             for key in ("sncf_voies", "idfm_departs"):
                 if (other := self._coord(key)) is not None:
                     self.async_on_remove(other.async_add_listener(self.async_write_ha_state))
@@ -88,7 +94,7 @@ class NextSensor(SubentryEntity, SensorEntity):
     def _upcoming(self) -> list[dict[str, Any]]:
         now = dt_util.now()
         items = self.slot.get("donnees") or []
-        sncf = self.subentry.subentry_type in (SUB_TRAJET_SNCF, SUB_GARE_SNCF)
+        sncf = self.coordinator.source == SRC_SNCF
         out = []
         for d in items:
             t = to_dt(d.get("depart"))
@@ -115,8 +121,8 @@ class NextSensor(SubentryEntity, SensorEntity):
             attrs["retard"] = items[0].get("retard", 0)
             attrs["destination"] = items[0].get("destination") or items[0].get("direction") or ""
             attrs["voie"] = items[0].get("voie") or ""
-        if self.subentry.subentry_type in (SUB_GARE_IDFM, SUB_GARE_SNCF):
-            attrs["stop_id"] = self.subentry.data.get(CONF_STOP_ID)
+        if self.subentry.subentry_type != SUB_TRAJET_SNCF:
+            attrs["stop_id"] = self.coordinator.target(self.subentry)
         return attrs
 
 
