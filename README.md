@@ -1,4 +1,4 @@
-# Composteur 🎫
+<img src="images/logo.png" alt="Composteur" width="340">
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
