@@ -36,7 +36,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import MODES_LIGNE, ApiError, AuthError, IdfmLignesClient, PrimClient, SncfClient
-from .matching import grouper
+from .matching import completer_sncf, grouper
 from .const import (
     CONF_COUNT,
     CONF_END,
@@ -236,6 +236,8 @@ class GareFlow(ConfigSubentryFlow):
                 echecs += 1
         if not candidats and echecs:
             raise ApiError("aucune API ne répond")
+        if sncf:
+            candidats = await completer_sncf(candidats, SncfClient(session, sncf).proches)
         return grouper(candidats)
 
     def _libelle(self, gare: dict[str, Any]) -> str:

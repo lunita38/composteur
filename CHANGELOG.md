@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.3
+
+**Paris Gare de Lyon : la partie SNCF est de nouveau trouvée.**
+
+- Pour certaines gares (Paris Gare de Lyon), la recherche par nom de la SNCF ne renvoie que l'arrêt IDFM. Composteur cherche maintenant aussi les gares SNCF autour de cet arrêt (moins de 800 m, avec un mot commun dans le nom) et les rapproche, comme pour les autres gares.
+
 ## 1.3.2
 
 **Diagnostic de la recherche de gares.**

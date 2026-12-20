@@ -115,3 +115,26 @@ def grouper(candidats: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out.append({"name": nom_propre(c["name"]), "sncf": None, "idfm": c, "lon": c.get("lon"), "lat": c.get("lat")})
     # Reliées aux deux API d'abord ; sorted est stable, l'ordre de la recherche est gardé.
     return sorted(out, key=lambda g: 0 if g["sncf"] and g["idfm"] else 1)
+
+
+async def completer_sncf(candidats: list[dict[str, Any]], proches) -> list[dict[str, Any]]:
+    """Ajoute les gares SNCF trouvées autour des arrêts IDFM qui n'ont pas de jumelle SNCF.
+
+    « proches(lon, lat) » renvoie les candidats SNCF autour d'un point. On ne garde que ceux qui se
+    rapprochent vraiment d'un arrêt IDFM (même règle que le rapprochement), pour ne pas ajouter
+    de gares voisines sans rapport.
+    """
+    out = list(candidats)
+    deja = {c["id"] for c in candidats if c["kind"] == "sncf"}
+    for idfm in [c for c in candidats if c["kind"] == "idfm" and c.get("lon") is not None][:3]:
+        if any(_proches(s, idfm) is not None for s in candidats if s["kind"] == "sncf"):
+            continue
+        try:
+            voisins = await proches(idfm["lon"], idfm["lat"])
+        except Exception:  # noqa: BLE001 - la recherche par nom reste valable sans ce complément
+            continue
+        for v in voisins:
+            if v["kind"] == "sncf" and v["id"] not in deja and _proches(v, idfm) is not None:
+                deja.add(v["id"])
+                out.append(v)
+    return out

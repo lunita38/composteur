@@ -29,7 +29,7 @@ from .const import (
     SUB_GARE_IDFM,
     SUB_GARE_SNCF,
 )
-from .matching import grouper, nom_propre
+from .matching import completer_sncf, grouper, nom_propre
 
 _LOGGER = logging.getLogger(__name__)
 LEGACY = (SUB_GARE_IDFM, SUB_GARE_SNCF)
@@ -63,6 +63,8 @@ async def _chercher(nom: str, prim: PrimClient | None, sncf: SncfClient | None) 
         candidats += await sncf.places(nom)
     if prim:
         candidats += await prim.places(nom)
+    if sncf:
+        candidats = await completer_sncf(candidats, sncf.proches)
     return grouper(candidats)
 
 
