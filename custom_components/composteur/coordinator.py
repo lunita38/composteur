@@ -255,16 +255,16 @@ class GaresInfosCoordinator(ComposteurCoordinator):
         self._gc = gc
         self._resolved: dict[str, tuple[str, str, str]] = {}  # subentry_id -> (uic, gare_id, trigramme)
 
-    async def _resolve(self, sub: ConfigSubentry) -> tuple[str, str, str] | None:
+    async def _resolve(self, sub: ConfigSubentry) -> tuple[str, str, str]:
         """Résout une fois pour toutes l'UIC, l'identifiant interne et le trigramme d'une gare."""
         if sub.subentry_id in self._resolved:
             return self._resolved[sub.subentry_id]
         uic = await self._sncf.stop_area_uic(sub.data[CONF_STOP_ID])
         if not uic:
-            return None
+            raise ApiError("pas de code UIC : ce n'est pas une gare SNCF (arrêt IDFM ?)")
         found = await self._gc.resolve(uic)
         if not found:
-            return None
+            raise ApiError(f"gare UIC {uic} absente des données Gares & Connexions")
         gare_id, trigramme = found
         self._resolved[sub.subentry_id] = (uic, gare_id, trigramme)
         return self._resolved[sub.subentry_id]
@@ -273,10 +273,7 @@ class GaresInfosCoordinator(ComposteurCoordinator):
         out: dict[str, Any] = {}
         for sub in subs:
             try:
-                resolved = await self._resolve(sub)
-                if resolved is None:
-                    continue
-                uic, gare_id, trigramme = resolved
+                uic, gare_id, trigramme = await self._resolve(sub)
                 out[sub.subentry_id] = {
                     "ascenseurs": await self._gc.ascenseurs(gare_id),
                     "horaires": await self._gc.horaires(uic),
