@@ -94,7 +94,9 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
     m = _mocks(now_utc, now_paris)
     with m[0], m[1], m[2], m[3]:
         entry = await _setup(hass)
-        await hass.async_block_till_done()
+        # Les toutes premières actualisations sont des tâches de fond (ne bloquent pas le démarrage) :
+        # il faut les attendre explicitement pour un état déterministe dans le test.
+        await hass.async_block_till_done(wait_background_tasks=True)
         states = {s.entity_id: s for s in hass.states.async_all() if s.entity_id.split(".")[0] in ("sensor", "button")}
 
         trafic = next(s for s in states.values() if s.attributes.get("line_id") == "line:IDFM:C01384")
@@ -145,7 +147,7 @@ async def test_night_pause(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
     m = _mocks(dt_util.utcnow(), dt_util.now().replace(tzinfo=None, microsecond=0))
     with m[0] as sm, m[1], m[2], m[3]:
         entry = await _setup(hass)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
         calls = sm.await_count
         freezer.move_to("2026-12-21T01:30:00+00:00")  # 2 h 30 à Paris
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=10))

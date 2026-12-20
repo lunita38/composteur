@@ -39,3 +39,12 @@ Intervalles d'actualisation par source et pause de nuit (par défaut de 1 h à 5
 ## Données
 
 Île-de-France Mobilités (PRIM), SNCF (api.sncf.com) et SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr), sous leurs licences respectives.
+
+## Remerciements
+
+Composteur remplace et s'inspire de deux intégrations existantes, qui ont montré la voie avant lui :
+
+- **[IDF Mobilité Assistant](https://github.com/yyrkoon94/idf_mobilite_assistant)** par [@yyrkoon94](https://github.com/yyrkoon94), pour les départs et l'info trafic Île-de-France Mobilités.
+- **[SNCF API HA](https://github.com/Master13011/SNCF-API-HA)** (`sncf_trains`) par [@Master13011](https://github.com/Master13011), pour le suivi de trajets SNCF.
+
+Merci à leurs auteurs. Composteur n'est affilié à aucun des deux.

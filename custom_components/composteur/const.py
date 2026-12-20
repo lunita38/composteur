@@ -21,7 +21,7 @@ CONF_NIGHT_PAUSE = "night_pause"
 CONF_NIGHT_START = "night_start"
 CONF_NIGHT_END = "night_end"
 
-DEFAULT_IDFM_DEPARTS_INTERVAL = 3  # minutes
+DEFAULT_IDFM_DEPARTS_INTERVAL = 5  # minutes : reste sous le quota PRIM par défaut (1000/j) avec 3-4 gares et la pause de nuit
 DEFAULT_IDFM_TRAFIC_INTERVAL = 5  # minutes
 DEFAULT_SNCF_INTERVAL = 5  # minutes
 DEFAULT_NIGHT_START = "01:00:00"

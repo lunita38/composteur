@@ -12,4 +12,4 @@ Première version de Composteur.
 - Voie des trains SNCF grâce au flux ouvert SNCF temps réel (TGV, Intercités, TER), et aux départs IDFM pour les trains d'Île-de-France.
 - Mémoire côté Home Assistant : en cas de refus de l'API (429), la dernière réponse reste affichée, marquée « mémorisée », y compris après un redémarrage.
 - Un bouton « Actualiser » et un capteur « Dernière actualisation » (avec le nombre de refus 429) par source.
-- Pause de nuit et intervalles d'actualisation réglables dans les options.
+- Pause de nuit et intervalles d'actualisation réglables dans les options (défaut 5 min pour les départs IDFM, afin de rester sous le quota gratuit de PRIM avec 3 ou 4 gares).
