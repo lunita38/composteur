@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+**Les départs gardent tous les détails de l'API.**
+
+- **Départs SNCF** : en plus de l'heure, du retard et de la voie, chaque départ porte maintenant le hall, le réseau, le nom commercial, le code de la ligne, « vélo accepté », le CO₂, la fraîcheur de l'information, l'indicateur « supprimé » et le détail des perturbations en cours (effet, cause, messages en clair). Les perturbations passées ou sans effet connu sont écartées.
+- **Départs IDFM** : l'opérateur, l'arrêt, « à quai », la note du départ et « dernier départ » sont ajoutés.
+- **Plus de grandes lignes noyées** : les départs d'une gare SNCF en demandent toujours au moins 40, pour que les TGV ne soient pas cachés par les métros et les RER.
+
 ## 1.3.5
 
 **Bus : le nom du réseau n'est plus affiché quand il ne sert à rien.**

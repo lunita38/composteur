@@ -225,6 +225,14 @@ def parse_stop_monitoring(data: dict[str, Any]) -> list[dict[str, Any]]:
                 "statut": str(c.get("DepartureStatus") or ""),
                 "mission": _val(j.get("JourneyNote")),
                 "numero": _val((j.get("TrainNumbers") or {}).get("TrainNumberRef")),
+                "operateur": _val(j.get("OperatorRef")),
+                "arret": _val(c.get("StopPointName")),
+                "a_quai": c.get("VehicleAtStop") is True,
+                "note": _val(c.get("CallNote")),
+                "dernier": bool(
+                    re.search(r"dernier", _val(c.get("CallNote")), re.I)
+                    or j.get("FirstOrLastJourney") == "lastServiceOfDay"
+                ),
             }
         )
     out.sort(key=lambda d: d["depart"])
@@ -477,30 +485,92 @@ class SncfClient(_Client):
     async def departures(self, stop_id: str, count: int) -> list[dict[str, Any]]:
         data = await self._get(
             f"{SNCF_BASE}/stop_areas/{stop_id}/departures",
-            {"count": str(count), "data_freshness": "realtime"},
+            {"count": str(max(count, SNCF_MIN_COUNT)), "data_freshness": "realtime"},
             auth=self._auth,
         )
-        out = []
-        for d in data.get("departures") or []:
-            sdt = d.get("stop_date_time") or {}
-            info = d.get("display_informations") or {}
-            dep = parse_navitia_dt(sdt.get("departure_date_time"))
-            base = parse_navitia_dt(sdt.get("base_departure_date_time")) or dep
-            out.append(
-                {
-                    "depart": dep,
-                    "depart_prevu": base,
-                    "retard": _minutes(base, dep),
-                    "numero": _train_number(info),
-                    "voie": "",
-                    "uic": _uic(d.get("stop_point")),
-                    "mode": str(info.get("commercial_mode") or ""),
-                    "ligne": str(info.get("code") or info.get("label") or ""),
-                    "destination": str(info.get("direction") or "").split(" (")[0],
-                    "statut": _status_fr(str(sdt.get("data_freshness") or "")),
-                }
-            )
-        return out
+        return parse_departures(data)
+
+
+# Les départs d'une gare mélangent métro, RER, Transilien et grandes lignes : avec peu de départs,
+# les grandes lignes sont noyées. On en demande toujours au moins autant que l'ancien capteur REST.
+SNCF_MIN_COUNT = 40
+
+_EFFETS_REELS = {
+    "NO_SERVICE", "REDUCED_SERVICE", "SIGNIFICANT_DELAYS", "DETOUR", "MODIFIED_SERVICE", "STOP_MOVED", "ADDITIONAL_SERVICE",
+}
+
+
+def _perturbation(raw: dict[str, Any]) -> dict[str, Any]:
+    """Perturbation Navitia → {id, statut, effet, nom, cause, messages, reel}."""
+    effet = str((raw.get("severity") or {}).get("effect") or "").upper()
+    messages = [strip_html(str(m.get("text") or "")) for m in raw.get("messages") or []]
+    messages = [m for m in dict.fromkeys(messages) if m]
+    statut = str(raw.get("status") or "")
+    # « réelle » : un effet connu, ou une information avec un texte ; ni passée ni future
+    reel = statut.lower() not in {"past", "future"} and (
+        effet in _EFFETS_REELS or (effet == "OTHER_EFFECT" and bool(messages))
+    )
+    return {
+        "id": str(raw.get("id") or raw.get("disruption_id") or ""),
+        "statut": statut,
+        "effet": effet,
+        "nom": str((raw.get("severity") or {}).get("name") or ""),
+        "cause": str(raw.get("cause") or ""),
+        "messages": messages,
+        "reel": reel,
+    }
+
+
+def parse_departures(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Réponse Navitia « departures » → départs normalisés, avec les détails que l'API fournit."""
+    perturbations = {}
+    for raw in data.get("disruptions") or []:
+        p = _perturbation(raw)
+        if p["id"]:
+            perturbations[p["id"]] = p
+    out = []
+    for d in data.get("departures") or []:
+        sdt = d.get("stop_date_time") or {}
+        info = d.get("display_informations") or {}
+        stop = d.get("stop_point") or {}
+        dep = parse_navitia_dt(sdt.get("departure_date_time"))
+        base = parse_navitia_dt(sdt.get("base_departure_date_time")) or dep
+        adds = [str(x) for x in sdt.get("additional_informations") or []]
+        liens = [
+            perturbations[link["id"]]
+            for link in info.get("links") or []
+            if link.get("type") == "disruption" or link.get("rel") == "disruptions"
+            if link.get("id") in perturbations
+        ]
+        modes = ((d.get("route") or {}).get("physical_modes") or [{}])[0]
+        co2 = (modes.get("co2_emission_rate") or {}).get("value")
+        nom = str(info.get("name") or "")
+        direction = str(info.get("direction") or "")
+        reseau = str(info.get("network") or "")
+        out.append(
+            {
+                "depart": dep,
+                "depart_prevu": base,
+                "retard": _minutes(base, dep),
+                "numero": _train_number(info),
+                "voie": _clean_platform(str(sdt.get("platform") or stop.get("platform_code") or "")),
+                "uic": _uic(stop),
+                "mode": str(info.get("commercial_mode") or ""),
+                "ligne": str(info.get("code") or info.get("label") or ""),
+                "destination": direction.split(" (")[0],
+                "statut": _status_fr(str(sdt.get("data_freshness") or "")),
+                "annule": any(re.search("deleted", a, re.I) for a in adds),
+                "fraicheur": str(sdt.get("data_freshness") or ""),
+                "hall": str(stop.get("name") or ""),
+                "reseau": "" if reseau.lower() == "default network" else reseau,
+                "nom": nom if nom.upper() != direction.upper() else "",
+                "velo": "has_bike_accepted" in (info.get("equipments") or []),
+                "co2": float(co2) if co2 else 0,
+                "perturbation": any(p["reel"] for p in liens),
+                "perturbations": [p for p in liens if p["reel"]],
+            }
+        )
+    return out
 
 
 def _uic(stop: dict[str, Any] | None) -> str:

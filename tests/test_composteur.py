@@ -463,3 +463,37 @@ async def test_completer_sncf_gare_de_lyon_sous_identifiant_idfm():
     assert len(gares) == 1
     assert gares[0]["sncf"]["id"] == "stop_area:IDFM:73626"
     assert gares[0]["idfm"]["id"] == "STIF:StopArea:SP:73626:"
+
+
+def test_departs_sncf_avec_les_details():
+    """Les champs que le tableau SNCF de Luna lisait dans la réponse brute sont conservés."""
+    from custom_components.composteur.api import parse_departures
+
+    data = {
+        "disruptions": [
+            {"id": "d1", "status": "active", "severity": {"effect": "SIGNIFICANT_DELAYS", "name": "Retard"},
+             "messages": [{"text": "<p>Retard de 20 min</p>"}]},
+            {"id": "d2", "status": "past", "severity": {"effect": "NO_SERVICE"}, "messages": []},
+        ],
+        "departures": [
+            {
+                "display_informations": {
+                    "commercial_mode": "TGV INOUI", "network": "SNCF Voyageurs", "code": "6603", "name": "6603",
+                    "direction": "Grenoble (Grenoble)", "trip_short_name": "6603", "equipments": ["has_bike_accepted"],
+                    "links": [{"type": "disruption", "rel": "disruptions", "id": "d1"}, {"type": "disruption", "rel": "disruptions", "id": "d2"}],
+                },
+                "stop_point": {"name": "Paris Gare de Lyon Hall 1 & 2", "codes": [{"type": "UIC", "value": "0087686006"}]},
+                "route": {"physical_modes": [{"co2_emission_rate": {"value": 1.9}}]},
+                "stop_date_time": {
+                    "departure_date_time": "20261220T203000", "base_departure_date_time": "20261220T201000",
+                    "data_freshness": "realtime", "additional_informations": [],
+                },
+            }
+        ],
+    }
+    [dep] = parse_departures(data)
+    assert dep["retard"] == 20 and dep["numero"] == "6603" and dep["destination"] == "Grenoble"
+    assert dep["hall"] == "Paris Gare de Lyon Hall 1 & 2" and dep["velo"] is True and dep["co2"] == 1.9
+    assert dep["reseau"] == "SNCF Voyageurs" and dep["perturbation"] is True
+    assert [p["id"] for p in dep["perturbations"]] == ["d1"]  # la perturbation passée est écartée
+    assert dep["perturbations"][0]["messages"] == ["Retard de 20 min"]
