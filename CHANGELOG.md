@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.3.0
 
 **Ajout par type, en une fois.**
 
@@ -10,7 +10,7 @@
 - **Trajet** : case « Ajouter aussi le trajet retour » pour créer l'aller et le retour d'un coup.
 - **Ligne** : plus de recherche par nom. Tu choisis le mode (métro, RER, Transilien, tram, bus, autre), puis la ligne dans une liste ; le bus se cherche par numéro. La liste vient du référentiel officiel des lignes d'Île-de-France Mobilités (données ouvertes, sans clé).
 
-Déjà dans cette version :
+Aussi dans cette version :
 
 - Infos gare : la gare est maintenant retrouvée par sa position, et non par son code UIC. Deux raisons : un arrêt IDFM n'a pas de code UIC, et le champ « codes_uic » de Gares & Connexions est multivalué (« 87686030;87686006 »), donc l'API ne sait pas le filtrer partiellement. Les six jeux de données sont interrogés avec tous les codes UIC de la gare. Cela corrige « Infos gare » restée indisponible pour Paris Gare de Lyon.
 
