@@ -29,6 +29,7 @@ from .const import (
     DOMAIN,
     VERSION,
 )
+from .migration import async_merge_legacy_gares
 from .coordinator import (
     ComposteurCoordinator,
     GaresInfosCoordinator,
@@ -69,7 +70,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -
     session = async_get_clientsession(hass)
     opts = entry.options
     coords: dict[str, ComposteurCoordinator] = {}
-    if prim := _key(entry, CONF_PRIM_KEY):
+    prim_key, sncf_key = _key(entry, CONF_PRIM_KEY), _key(entry, CONF_SNCF_KEY)
+    await async_merge_legacy_gares(
+        hass,
+        entry,
+        PrimClient(session, prim_key) if prim_key else None,
+        SncfClient(session, sncf_key) if sncf_key else None,
+    )
+    if prim := prim_key:
         client = PrimClient(session, prim)
         coords["idfm_departs"] = IdfmDepartsCoordinator(
             hass, entry, int(opts.get(CONF_IDFM_DEPARTS_INTERVAL, DEFAULT_IDFM_DEPARTS_INTERVAL)), client
@@ -77,7 +85,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -
         coords["idfm_trafic"] = IdfmTraficCoordinator(
             hass, entry, int(opts.get(CONF_IDFM_TRAFIC_INTERVAL, DEFAULT_IDFM_TRAFIC_INTERVAL)), client
         )
-    if sncf := _key(entry, CONF_SNCF_KEY):
+    if sncf := sncf_key:
         sncf_client = SncfClient(session, sncf)
         coords["sncf"] = SncfCoordinator(
             hass, entry, int(opts.get(CONF_SNCF_INTERVAL, DEFAULT_SNCF_INTERVAL)), sncf_client

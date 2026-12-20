@@ -2,9 +2,11 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.2.0
+## Dernière version : 1.3.0
 
-L'icône et le bandeau sont livrés dans l'intégration, donc Home Assistant et le marketplace les affichent directement (Home Assistant 2026.3 ou plus récent). Le détail est dans le [CHANGELOG](CHANGELOG.md).
+**Ajout par type, en une fois.** Une gare s'ajoute d'un seul geste : tu tapes un nom, Composteur ajoute les départs IDFM, les départs SNCF avec la voie et les infos de la gare dans un seul appareil. Une ligne s'ajoute en choisissant un mode puis la ligne dans une liste, et un trajet peut créer l'aller et le retour d'un coup. Tes anciennes gares sont fusionnées automatiquement au premier démarrage.
+
+**Breaking change :** les capteurs « Prochain départ » d'une gare deviennent « Prochain départ IDFM » et « Prochain départ SNCF » ; pense à mettre à jour tes cartes. Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 
@@ -14,18 +16,25 @@ L'icône et le bandeau sont livrés dans l'intégration, donc Home Assistant et 
 4. Saisis au moins une clé :
    - **Clé PRIM** (facultative) : sur [prim.iledefrance-mobilites.fr](https://prim.iledefrance-mobilites.fr/), pour l'Île-de-France.
    - **Jeton SNCF** (facultatif) : sur [numerique.sncf.com](https://numerique.sncf.com/startup/api/), pour toute la France.
-5. Sur la page de l'intégration, ajoute tes **gares**, **lignes** et **trajets** (bouton « Ajouter » de chaque type). La recherche se fait par nom ; tu peux aussi saisir l'identifiant à la main.
+5. Sur la page de l'intégration, ajoute tes **gares**, **lignes** et **trajets** (bouton « Ajouter » de chaque type) :
+   - **Gare** : tape un nom, choisis dans une seule liste, c'est tout. Composteur ajoute d'un coup les départs IDFM, les départs SNCF avec la voie et les infos de la gare, dans un seul appareil, selon les clés que tu as saisies.
+   - **Ligne** (Île-de-France) : tu choisis le mode (métro, RER, Transilien, tram, bus, autre), puis la ligne dans une liste, sans rien taper. Pour un bus, tape son numéro.
+   - **Trajet** : départ, arrivée et créneau ; coche « Ajouter aussi le trajet retour » pour créer l'aller et le retour d'un coup.
 
 ## Ce que tu obtiens
 
 | Ajout | Entité | État | Attributs principaux |
 | --- | --- | --- | --- |
-| Gare ou arrêt IDFM | Prochain départ | horodatage | `departs` (ligne, mode, destination, voie, numéro, mission), `memorise` |
+| Gare | Prochain départ IDFM | horodatage | `departs` (ligne, mode, destination, voie, numéro, mission), `memorise` |
+| Gare | Prochain départ SNCF | horodatage | `departs` (destination, numéro, voie, retard) |
+| Gare | Infos gare | nombre d'ascenseurs/escaliers en panne | `ascenseurs`, `horaires`, `guichets`, `services`, `accessibilite`, `proprete` |
 | Ligne IDFM | Info trafic | OK, Travaux, Perturbé, Interrompu, Info | `perturbations`, `en_cours`, `a_venir`, `ascenseurs_en_panne` |
 | Trajet SNCF | Prochain train | horodatage | `trains` (départ, arrivée, retard, voie, numéro, messages), `voie`, `retard` |
-| Gare SNCF | Prochain départ | horodatage | `departs` (destination, numéro, voie, retard) |
-| Gare SNCF | Infos gare | nombre d'ascenseurs/escaliers en panne | `ascenseurs`, `horaires`, `guichets`, `services`, `accessibilite`, `proprete` |
 | Chaque source | Actualiser (bouton), Dernière actualisation | horodatage | `refus_429`, `erreur` |
+
+Une gare n'a que les capteurs que permettent tes clés : sans clé PRIM, pas de départs IDFM ; sans jeton SNCF, ni départs SNCF ni infos gare. Les deux arrêts d'une même gare sont rapprochés par leur position, pas par leur nom.
+
+**Si tu viens d'une version précédente** (1.2.x ou avant) : au premier démarrage, tes gares IDFM et SNCF ajoutées séparément sont fusionnées en une seule « gare » par lieu. Leurs capteurs changent de nom (`…_prochain_depart` devient `…_prochain_depart_idfm` et `…_prochain_depart_sncf`) : pense à mettre à jour tes cartes. Si une API ne répond pas à ce moment-là, la fusion est reportée au démarrage suivant et rien n'est cassé.
 
 Les longues listes ne sont pas enregistrées dans l'historique, pour ne pas alourdir la base de données.
 
@@ -35,7 +44,7 @@ L'API SNCF ne donne pas la voie. Composteur la prend dans le [flux SNCF temps r�
 
 ## Infos gare (Gares & Connexions)
 
-Pour chaque gare SNCF ajoutée, un capteur « Infos gare » rassemble des données ouvertes Gares & Connexions (sans clé) : état des ascenseurs et escaliers mécaniques, horaires d'ouverture, guichets et points de vente (avec les moyens de paiement acceptés), services en gare, équipements d'accessibilité et taux de propreté. Son état est le nombre d'ascenseurs ou escaliers en panne (0 = tout va bien).
+Pour chaque gare ajoutée avec un jeton SNCF, un capteur « Infos gare » rassemble des données ouvertes Gares & Connexions (sans clé) : état des ascenseurs et escaliers mécaniques, horaires d'ouverture, guichets et points de vente (avec les moyens de paiement acceptés), services en gare, équipements d'accessibilité et taux de propreté. Son état est le nombre d'ascenseurs ou escaliers en panne (0 = tout va bien).
 
 ## Les cartes
 
@@ -46,7 +55,7 @@ Les cartes sont servies par l'intégration : rien à ajouter dans les ressources
 | `composteur-departs-card` | Départs en gare, panneau sombre dans les deux thèmes, onglets si plusieurs gares |
 | `composteur-trajet-card` | Trajets SNCF : départ, arrivée, retard, voie, correspondances |
 | `composteur-trafic-card` | Info trafic par ligne, perturbations en cours et à venir |
-| `composteur-gare-card` | Infos Gares & Connexions d'une gare SNCF |
+| `composteur-gare-card` | Infos Gares & Connexions d'une gare |
 | `composteur-sources-card` | Une tuile par source, appui = actualiser |
 | `composteur-accueil-card` | Tuiles de navigation vers les vues |
 
@@ -56,7 +65,7 @@ Intervalles d'actualisation par source et pause de nuit (par défaut de 1 h à 5
 
 ## Données
 
-Île-de-France Mobilités (PRIM), SNCF (api.sncf.com), SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr) et Gares & Connexions (ressources.data.sncf.com), sous leurs licences respectives.
+Île-de-France Mobilités (PRIM et référentiel des lignes en données ouvertes), SNCF (api.sncf.com), SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr) et Gares & Connexions (ressources.data.sncf.com), sous leurs licences respectives.
 
 ## Remerciements
 

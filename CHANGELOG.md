@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+**Ajout par type, en une fois.**
+
+- **Gare** : un seul ajout remplace « Gare IDFM » et « Gare SNCF ». Tu tapes un nom, tu choisis dans une seule liste, et Composteur ajoute les départs IDFM, les départs SNCF avec la voie et les infos Gares & Connexions, dans un seul appareil. Les deux arrêts d'une même gare sont rapprochés par leur position (moins de 800 m) et par un mot du nom, ce qui évite d'enregistrer un arrêt IDFM comme une gare SNCF.
+- **Fusion automatique** : au premier démarrage, les anciennes gares IDFM et SNCF sont fusionnées en une « gare » par lieu. Si une API ne répond pas à ce moment-là, la fusion est reportée et les anciens ajouts continuent de fonctionner.
+- **Breaking change** : les capteurs « Prochain départ » d'une gare deviennent « Prochain départ IDFM » et « Prochain départ SNCF » (nouveaux identifiants d'entité) ; à reporter dans les cartes.
+- **Trajet** : case « Ajouter aussi le trajet retour » pour créer l'aller et le retour d'un coup.
+- **Ligne** : plus de recherche par nom. Tu choisis le mode (métro, RER, Transilien, tram, bus, autre), puis la ligne dans une liste ; le bus se cherche par numéro. La liste vient du référentiel officiel des lignes d'Île-de-France Mobilités (données ouvertes, sans clé).
+
+Aussi dans cette version :
+
+- Infos gare : la gare est maintenant retrouvée par sa position, et non par son code UIC. Deux raisons : un arrêt IDFM n'a pas de code UIC, et le champ « codes_uic » de Gares & Connexions est multivalué (« 87686030;87686006 »), donc l'API ne sait pas le filtrer partiellement. Les six jeux de données sont interrogés avec tous les codes UIC de la gare. Cela corrige « Infos gare » restée indisponible pour Paris Gare de Lyon.
+
 ## 1.2.0
 
 - L'icône et le bandeau sont maintenant livrés dans l'intégration (`brand/`), donc Home Assistant et le marketplace les affichent sans passer par le dépôt `home-assistant/brands` (Home Assistant 2026.3 ou plus récent).

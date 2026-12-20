@@ -30,13 +30,18 @@ DEFAULT_NIGHT_START = "01:00:00"
 DEFAULT_NIGHT_END = "05:00:00"
 
 # Types de sous-entrées
-SUB_GARE_IDFM = "gare_idfm"
+SUB_GARE = "gare"  # une gare : IDFM + SNCF + infos gare, d'un seul ajout
+SUB_GARE_IDFM = "gare_idfm"  # ancien type, fusionné en « gare » au démarrage
 SUB_LIGNE_IDFM = "ligne_idfm"
 SUB_TRAJET_SNCF = "trajet_sncf"
-SUB_GARE_SNCF = "gare_sncf"
+SUB_GARE_SNCF = "gare_sncf"  # ancien type, fusionné en « gare » au démarrage
 
 # Données des sous-entrées
 CONF_STOP_ID = "stop_id"  # IDFM : STIF:StopArea:SP:71139:
+CONF_IDFM_ID = "idfm_id"  # gare unifiée : STIF:StopArea:SP:71139: (ou vide)
+CONF_SNCF_ID = "sncf_id"  # gare unifiée : stop_area:SNCF:87391003 (ou vide)
+CONF_LON = "lon"
+CONF_LAT = "lat"
 CONF_LINE_ID = "line_id"  # IDFM : line:IDFM:C01384
 CONF_FROM = "from_id"  # SNCF : stop_area:SNCF:87...
 CONF_TO = "to_id"

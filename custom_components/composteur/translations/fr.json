@@ -44,6 +44,35 @@
     }
   },
   "config_subentries": {
+    "gare": {
+      "initiate_flow": {
+        "user": "Gare (tout en un)"
+      },
+      "entry_type": "Gare",
+      "step": {
+        "user": {
+          "title": "Ajouter une gare",
+          "description": "Tape le nom d'une gare : Composteur retrouve tout seul ses départs IDFM (métro, RER, bus), ses départs SNCF avec la voie et les infos de la gare (ascenseurs, horaires, guichets…).",
+          "data": {
+            "recherche": "Nom de la gare"
+          }
+        },
+        "choix": {
+          "title": "Quelle gare ?",
+          "description": "Après chaque nom, les informations ajoutées avec cette gare.",
+          "data": {
+            "choix": "Gare"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Aucune API ne répond.",
+        "no_result": "Aucune gare trouvée avec tes clés d'API : essaie un autre nom."
+      },
+      "abort": {
+        "already_configured": "Cette gare est déjà ajoutée."
+      }
+    },
     "gare_idfm": {
       "initiate_flow": {
         "user": "Gare ou arrêt IDFM"
@@ -88,25 +117,23 @@
       "entry_type": "Ligne IDFM (info trafic)",
       "step": {
         "user": {
-          "title": "Ligne IDFM (info trafic)",
-          "description": "Travaux, perturbations et ascenseurs en panne d'une ligne d'Île-de-France.",
+          "title": "Quel type de ligne ?",
+          "description": "Info trafic, perturbations et ascenseurs en panne d'une ligne d'Île-de-France.",
           "data": {
-            "recherche": "Nom de la ligne (ex. Métro 14)",
-            "manuel": "Saisir l'identifiant à la main"
+            "mode": "Mode"
+          }
+        },
+        "bus": {
+          "title": "Quelle ligne de bus ?",
+          "description": "Le numéro de la ligne, ou le début : « 72 », « N1 ».",
+          "data": {
+            "numero": "Numéro de ligne"
           }
         },
         "choix": {
-          "title": "Ligne IDFM (info trafic)",
+          "title": "Quelle ligne ?",
           "data": {
-            "choix": "Résultat"
-          }
-        },
-        "manuel": {
-          "title": "Ligne IDFM (info trafic)",
-          "data": {
-            "stop_id": "Identifiant (line:IDFM:C01384)",
-            "line_id": "Identifiant (line:IDFM:C01384)",
-            "name": "Nom affiché"
+            "choix": "Ligne"
           }
         }
       },
@@ -176,7 +203,8 @@
             "to_id": "Arrivée",
             "start_time": "Début du créneau",
             "end_time": "Fin du créneau",
-            "count": "Nombre de trains"
+            "count": "Nombre de trains",
+            "retour": "Ajouter aussi le trajet retour"
           }
         }
       },
@@ -205,6 +233,12 @@
       },
       "infos_gare": {
         "name": "Infos gare"
+      },
+      "prochain_depart_idfm": {
+        "name": "Prochain départ IDFM"
+      },
+      "prochain_depart_sncf": {
+        "name": "Prochain départ SNCF"
       }
     },
     "button": {

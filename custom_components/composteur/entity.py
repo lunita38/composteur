@@ -10,11 +10,12 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SUB_GARE_IDFM, SUB_GARE_SNCF, SUB_LIGNE_IDFM, SUB_TRAJET_SNCF, VERSION
+from .const import DOMAIN, SUB_GARE, SUB_GARE_IDFM, SUB_GARE_SNCF, SUB_LIGNE_IDFM, SUB_TRAJET_SNCF, VERSION
 from .coordinator import ComposteurCoordinator
 
 PARIS = ZoneInfo("Europe/Paris")
 MODELES = {
+    SUB_GARE: "Gare",
     SUB_GARE_IDFM: "Gare IDFM",
     SUB_LIGNE_IDFM: "Ligne IDFM",
     SUB_TRAJET_SNCF: "Trajet SNCF",

@@ -104,6 +104,34 @@ class _Client:
             raise ApiError(str(err) or type(err).__name__) from err
 
 
+def _coord_of(obj: dict[str, Any]) -> tuple[float | None, float | None]:
+    """(lon, lat) d'un objet Navitia : la position est dans le sous-objet « stop_area »."""
+    coord = ((obj.get("stop_area") or {}).get("coord")) or obj.get("coord") or {}
+    try:
+        return float(coord["lon"]), float(coord["lat"])
+    except (KeyError, TypeError, ValueError):
+        return None, None
+
+
+def parse_gare_candidates(objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Objets Navitia (« places » ou « pt_objects ») → candidats de gare, SNCF et IDFM mélangés.
+
+    La couverture SNCF contient aussi les arrêts IDFM (stop_area:IDFM:N) : on les reconnaît à
+    leur identifiant plutôt que de les prendre pour des gares.
+    """
+    out: list[dict[str, Any]] = []
+    for obj in objects:
+        oid, name = str(obj.get("id") or ""), str(obj.get("name") or "")
+        if not name:
+            continue
+        lon, lat = _coord_of(obj)
+        if m := re.match(r"stop_area:IDFM:(\d+)$", oid):
+            out.append({"kind": "idfm", "id": f"STIF:StopArea:SP:{m.group(1)}:", "name": name, "lon": lon, "lat": lat})
+        elif oid.startswith("stop_area:SNCF:"):
+            out.append({"kind": "sncf", "id": oid, "name": name, "lon": lon, "lat": lat})
+    return out
+
+
 class PrimClient(_Client):
     """API PRIM : prochains passages, perturbations groupées, recherche Navitia."""
 
@@ -122,6 +150,15 @@ class PrimClient(_Client):
         """Toutes les perturbations du réseau en un seul appel."""
         return await self._get(f"{PRIM_BASE}/disruptions_bulk/disruptions/v2", headers=self._headers)
 
+    async def places(self, query: str) -> list[dict[str, Any]]:
+        """Arrêts d'Île-de-France correspondant au nom, avec leur position."""
+        data = await self._get(
+            f"{PRIM_BASE}/v2/navitia/pt_objects",
+            [("q", query), ("type[]", "stop_area"), ("count", "20")],
+            headers=self._headers,
+        )
+        return parse_gare_candidates(data.get("pt_objects") or [])
+
     async def search(self, query: str, kind: str) -> list[tuple[str, str]]:
         """Recherche d'arrêts (kind='stop_area') ou de lignes (kind='line') : [(id, libellé)]."""
         data = await self._get(
@@ -137,7 +174,9 @@ class PrimClient(_Client):
                 if m:
                     out.append((f"STIF:StopArea:SP:{m.group(1)}:", name))
             elif oid.startswith("line:"):
-                out.append((oid, name))
+                # « 14 » seul ne dit pas si c'est un métro ou un bus : on ajoute le mode.
+                mode = str((((obj.get("line") or {}).get("commercial_mode")) or {}).get("name") or "")
+                out.append((oid, f"{mode} {name}".strip() if mode and mode.lower() not in name.lower() else name))
         return out
 
 
@@ -180,6 +219,72 @@ def _clean_platform(value: str) -> str:
     """Voie annoncée, ou chaîne vide tant qu'elle ne l'est pas (« unknown », « N/A »…)."""
     v = (value or "").strip()
     return "" if v.lower() in {"", "unknown", "n/a", "-", "?"} else v
+
+
+# Référentiel officiel des lignes d'Île-de-France (données ouvertes, sans clé).
+IDFM_LIGNES_URL = (
+    "https://data.iledefrance-mobilites.fr/api/explore/v2.1/catalog/datasets/referentiel-des-lignes/records"
+)
+
+# Ajout d'une ligne : un mode, puis la ligne dans une liste. « rail » mélange RER, Transilien et TER :
+# c'est le sous-mode qui les distingue.
+MODES_LIGNE: dict[str, tuple[str, str]] = {
+    "metro": ("Métro", "transportmode='metro'"),
+    "rer": ("RER", "transportmode='rail' and transportsubmode='local'"),
+    "transilien": ("Transilien", "transportmode='rail' and transportsubmode='suburbanRailway'"),
+    "tram": ("Tram", "transportmode='tram'"),
+    "bus": ("Bus", "transportmode='bus'"),
+    "autre": (
+        "Autre (TER, navettes, funiculaire, câble)",
+        "(transportmode='cableway' or transportmode='funicular' or "
+        "(transportmode='rail' and transportsubmode!='local' and transportsubmode!='suburbanRailway'))",
+    ),
+}
+
+
+def _cle_naturelle(texte: str) -> list[Any]:
+    """Tri « 2, 3, 3B, 10 » plutôt que « 10, 2, 3 »."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", texte) if t]
+
+
+def parse_lignes(rows: list[dict[str, Any]], mode: str, requete: str = "") -> list[tuple[str, str]]:
+    """Lignes du référentiel → [(identifiant de ligne, libellé)], triées, sans libellé en double."""
+    mode_nom = "" if mode == "autre" else MODES_LIGNE[mode][0]
+    items = []
+    for r in rows:
+        court = str(r.get("shortname_line") or r.get("name_line") or "").strip()
+        if not court or not r.get("id_line"):
+            continue
+        libelle = f"{mode_nom} {court}".strip()
+        if mode == "bus" and r.get("networkname"):
+            libelle += f" · {r['networkname']}"
+        items.append([f"line:IDFM:{r['id_line']}", libelle, court])
+    # deux lignes qui s'appellent pareil (les « TER ») : l'identifiant les distingue
+    vus: dict[str, int] = {}
+    for _, libelle, _ in items:
+        vus[libelle] = vus.get(libelle, 0) + 1
+    out = [(i, f"{lib} ({i.rsplit(':', 1)[-1]})" if vus[lib] > 1 else lib, court) for i, lib, court in items]
+    q = requete.strip().lower()
+    out.sort(key=lambda x: (q != x[2].lower(), _cle_naturelle(x[2]), x[1]))
+    return [(i, lib) for i, lib, _ in out]
+
+
+class IdfmLignesClient(_Client):
+    """Référentiel des lignes d'Île-de-France (Île-de-France Mobilités, données ouvertes, sans clé)."""
+
+    async def lignes(self, mode: str, requete: str = "") -> list[tuple[str, str]]:
+        where = f"status='active' and {MODES_LIGNE[mode][1]}"
+        if requete.strip():
+            where += f" and search(shortname_line,'{_q(requete.strip())}')"
+        data = await self._get(
+            IDFM_LIGNES_URL,
+            {
+                "where": where,
+                "select": "id_line,name_line,shortname_line,transportmode,transportsubmode,networkname",
+                "limit": "100",
+            },
+        )
+        return parse_lignes(data.get("results") or [], mode, requete)
 
 
 def parse_line_disruptions(bulk: dict[str, Any], line_id: str, now: datetime) -> dict[str, Any]:
@@ -239,20 +344,16 @@ class SncfClient(_Client):
         super().__init__(session)
         self._auth = aiohttp.BasicAuth(key, "")
 
-    async def search(self, query: str) -> list[tuple[str, str]]:
-        """Gares SNCF. La couverture « sncf » contient aussi les arrêts IDFM
-        (stop_area:IDFM:…), qui n'ont ni code UIC ni départs grandes lignes :
-        on ne garde que les gares SNCF tant qu'il y en a."""
+    async def places(self, query: str) -> list[dict[str, Any]]:
+        """Gares SNCF et arrêts IDFM correspondant au nom, avec leur position."""
         data = await self._get(
             f"{SNCF_BASE}/places", [("q", query), ("type[]", "stop_area"), ("count", "20")], auth=self._auth
         )
-        trouves = [
-            (str(p["id"]), str(p.get("name") or p["id"]))
-            for p in data.get("places") or []
-            if str(p.get("id", "")).startswith("stop_area:")
-        ]
-        sncf = [(i, n) for i, n in trouves if ":SNCF:" in i]
-        return sncf or trouves
+        return parse_gare_candidates(data.get("places") or [])
+
+    async def search(self, query: str) -> list[tuple[str, str]]:
+        """Gares SNCF seules (les arrêts IDFM n'ont ni départs grandes lignes ni code UIC)."""
+        return [(c["id"], c["name"]) for c in await self.places(query) if c["kind"] == "sncf"]
 
     async def journeys(self, from_id: str, to_id: str, when: datetime, count: int) -> list[dict[str, Any]]:
         """Trains directs ou avec correspondance à partir de « when »."""
@@ -313,6 +414,16 @@ class SncfClient(_Client):
         data = await self._get(f"{SNCF_BASE}/stop_areas/{stop_id}", auth=self._auth)
         areas = data.get("stop_areas") or []
         return _uic(areas[0]) if areas else ""
+
+    async def stop_area_coord(self, stop_id: str) -> tuple[float, float] | None:
+        """(longitude, latitude) d'un arrêt Navitia, SNCF ou IDFM."""
+        data = await self._get(f"{SNCF_BASE}/stop_areas/{stop_id}", auth=self._auth)
+        areas = data.get("stop_areas") or []
+        coord = (areas[0].get("coord") or {}) if areas else {}
+        try:
+            return float(coord["lon"]), float(coord["lat"])
+        except (KeyError, TypeError, ValueError):
+            return None
 
     async def departures(self, stop_id: str, count: int) -> list[dict[str, Any]]:
         data = await self._get(
@@ -435,6 +546,11 @@ def parse_siri_platforms(raw: bytes) -> dict[str, str]:
 GC_BASE = "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets"
 
 
+def _in(field: str, values: list[str], prefixe: str = "") -> str:
+    """« champ in ('a','b') » : seule forme fiable, le champ codes_uic étant multivalué."""
+    return f"{field} in ({', '.join(chr(39) + prefixe + _q(v) + chr(39) for v in values)})"
+
+
 def _q(value: str) -> str:
     """Échappe une valeur pour une clause `where` ODSQL (apostrophes doublées)."""
     return value.replace("'", "''")
@@ -450,12 +566,23 @@ class GaresConnexionsClient(_Client):
         data = await self._get(f"{GC_BASE}/{dataset}/records", params)
         return data.get("results") or []
 
-    async def resolve(self, uic: str) -> tuple[str, str] | None:
-        """(identifiant interne de la gare, trigramme) depuis son code UIC, ou None si inconnue."""
-        rows = await self._records("gares-de-voyageurs", f"codes_uic like '{_q(uic)}'", limit=1)
+    async def resolve_point(self, lon: float, lat: float) -> tuple[str, str, list[str]] | None:
+        """(identifiant interne, trigramme, codes UIC) de la gare la plus proche d'un point.
+
+        On passe par la position et non par le code UIC : « codes_uic » est un champ
+        multivalué (« 87686030;87686006 ») que l'API ne sait pas filtrer partiellement,
+        et un arrêt IDFM n'a de toute façon pas de code UIC.
+        """
+        rows = await self._records(
+            "gares-de-voyageurs",
+            f"within_distance(position_geographique, geom'POINT({lon} {lat})', 900m)",
+            limit=1,
+            order_by=f"distance(position_geographique, geom'POINT({lon} {lat})')",
+        )
         if not rows:
             return None
-        return str(rows[0].get("id") or ""), str(rows[0].get("libellecourt") or "")
+        uics = [c for c in str(rows[0].get("codes_uic") or "").split(";") if c.strip()]
+        return str(rows[0].get("id") or ""), str(rows[0].get("libellecourt") or ""), uics
 
     async def ascenseurs(self, gare_id: str) -> list[dict[str, str]]:
         """Ascenseurs et escaliers mécaniques : libellé, localisation, état (OK/KO/INCONNU)."""
@@ -469,9 +596,9 @@ class GaresConnexionsClient(_Client):
             for r in rows
         ]
 
-    async def horaires(self, uic: str) -> dict[str, dict[str, str]]:
+    async def horaires(self, uics: list[str]) -> dict[str, dict[str, str]]:
         """Horaires d'ouverture, par jour de la semaine."""
-        rows = await self._records("horaires-des-gares1", f"uic='00{_q(uic)}'", limit=7)
+        rows = await self._records("horaires-des-gares1", _in("uic", uics, "00"), limit=7)
         return {
             str(r.get("jour") or ""): {
                 "normal": str(r.get("horaire_normal") or ""),
@@ -480,9 +607,9 @@ class GaresConnexionsClient(_Client):
             for r in rows
         }
 
-    async def guichets(self, uic: str) -> list[dict[str, Any]]:
+    async def guichets(self, uics: list[str]) -> list[dict[str, Any]]:
         """Guichets, automates et points de vente, avec les moyens de paiement acceptés."""
-        rows = await self._records("points-vente", f"gare_code_uic='{_q(uic)}'", limit=20)
+        rows = await self._records("points-vente", _in("gare_code_uic", uics), limit=20)
         return [
             {
                 "type": str(r.get("type_de_point_de_vente") or ""),
@@ -500,14 +627,14 @@ class GaresConnexionsClient(_Client):
         rows = await self._records("service-d-attente-en-gare-api", f"trigramme='{_q(trigramme)}'", limit=30)
         return sorted({str(r.get("serviceattente") or "") for r in rows} - {""})
 
-    async def accessibilite(self, uic: str) -> list[str]:
+    async def accessibilite(self, uics: list[str]) -> list[str]:
         """Équipements d'accessibilité (PMR)."""
-        rows = await self._records("equipements-accessibilite-en-gare", f"uic='{_q(uic)}'", limit=30)
+        rows = await self._records("equipements-accessibilite-en-gare", _in("uic", uics), limit=30)
         return sorted({str(r.get("accessibilite") or "") for r in rows} - {""})
 
-    async def proprete(self, uic: str) -> dict[str, Any]:
+    async def proprete(self, uics: list[str]) -> dict[str, Any]:
         """Dernier taux de conformité propreté publié."""
-        rows = await self._records("proprete-en-gare", f"uic='00{_q(uic)}'", limit=1, order_by="mois desc")
+        rows = await self._records("proprete-en-gare", _in("uic", uics, "00"), limit=1, order_by="mois desc")
         if not rows:
             return {}
         r = rows[0]

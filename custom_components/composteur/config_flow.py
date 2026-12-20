@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import Any
 
 import voluptuous as vol
@@ -10,6 +11,7 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
+    ConfigSubentry,
     ConfigSubentryFlow,
     OptionsFlow,
     SubentryFlowResult,
@@ -31,7 +33,8 @@ from homeassistant.helpers.selector import (
     TimeSelector,
 )
 
-from .api import ApiError, AuthError, PrimClient, SncfClient
+from .api import MODES_LIGNE, ApiError, AuthError, IdfmLignesClient, PrimClient, SncfClient
+from .matching import grouper
 from .const import (
     CONF_COUNT,
     CONF_END,
@@ -39,13 +42,17 @@ from .const import (
     CONF_FROM_NAME,
     CONF_GARES_INFOS_INTERVAL,
     CONF_IDFM_DEPARTS_INTERVAL,
+    CONF_IDFM_ID,
     CONF_IDFM_TRAFIC_INTERVAL,
+    CONF_LAT,
     CONF_LINE_ID,
+    CONF_LON,
     CONF_NAME,
     CONF_NIGHT_END,
     CONF_NIGHT_PAUSE,
     CONF_NIGHT_START,
     CONF_PRIM_KEY,
+    CONF_SNCF_ID,
     CONF_SNCF_INTERVAL,
     CONF_SNCF_KEY,
     CONF_START,
@@ -59,6 +66,7 @@ from .const import (
     DEFAULT_NIGHT_START,
     DEFAULT_SNCF_INTERVAL,
     DOMAIN,
+    SUB_GARE,
     SUB_GARE_IDFM,
     SUB_GARE_SNCF,
     SUB_LIGNE_IDFM,
@@ -149,12 +157,20 @@ class ComposteurConfigFlow(ConfigFlow, domain=DOMAIN):
     @classmethod
     @callback
     def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
+        prim = bool(config_entry.data.get(CONF_PRIM_KEY))
+        sncf = bool(config_entry.data.get(CONF_SNCF_KEY))
         types: dict[str, type[ConfigSubentryFlow]] = {}
-        if config_entry.data.get(CONF_PRIM_KEY):
-            types[SUB_GARE_IDFM] = GareIdfmFlow
+        if prim or sncf:
+            types[SUB_GARE] = GareFlow  # un seul ajout, quelles que soient les clés disponibles
+        if prim:
             types[SUB_LIGNE_IDFM] = LigneIdfmFlow
-        if config_entry.data.get(CONF_SNCF_KEY):
+        if sncf:
             types[SUB_TRAJET_SNCF] = TrajetSncfFlow
+        # Anciens types : seulement tant qu'il en reste, le temps que la fusion en « gare » se fasse.
+        existing = {s.subentry_type for s in config_entry.subentries.values()}
+        if SUB_GARE_IDFM in existing:
+            types[SUB_GARE_IDFM] = GareIdfmFlow
+        if SUB_GARE_SNCF in existing:
             types[SUB_GARE_SNCF] = GareSncfFlow
         return types
 
@@ -176,6 +192,101 @@ class ComposteurOptionsFlow(OptionsFlow):
         )
         return self.async_show_form(
             step_id="init", data_schema=self.add_suggested_values_to_schema(schema, self.config_entry.options)
+        )
+
+
+class GareFlow(ConfigSubentryFlow):
+    """Une gare : on tape un nom, on choisit dans une seule liste, et tout le reste suit.
+
+    Les arrêts des deux API sont rapprochés par leur position (voir matching.py) ; la gare
+    reçoit les départs IDFM, les départs SNCF avec leur voie et les infos Gares & Connexions
+    pour ce qui est disponible avec les clés saisies.
+    """
+
+    def __init__(self) -> None:
+        self._gares: list[dict[str, Any]] = []
+
+    def _keys(self) -> tuple[str, str]:
+        entry = self._get_entry()
+        return (
+            str(entry.options.get(CONF_PRIM_KEY) or entry.data.get(CONF_PRIM_KEY) or ""),
+            str(entry.options.get(CONF_SNCF_KEY) or entry.data.get(CONF_SNCF_KEY) or ""),
+        )
+
+    async def _chercher(self, query: str) -> list[dict[str, Any]]:
+        prim, sncf = self._keys()
+        session = async_get_clientsession(self.hass)
+        candidats: list[dict[str, Any]] = []
+        echecs = 0
+        if sncf:
+            try:
+                candidats += await SncfClient(session, sncf).places(query)
+            except ApiError:
+                echecs += 1
+        if prim:
+            try:
+                candidats += await PrimClient(session, prim).places(query)
+            except ApiError:
+                echecs += 1
+        if not candidats and echecs:
+            raise ApiError("aucune API ne répond")
+        return grouper(candidats)
+
+    def _libelle(self, gare: dict[str, Any]) -> str:
+        prim, sncf = self._keys()
+        apports = []
+        if gare["idfm"] and prim:
+            apports.append("IDFM")
+        if gare["sncf"] and sncf:
+            apports += ["SNCF", "infos gare"]
+        return f"{gare['name']} · {' + '.join(apports) or 'aucune source disponible'}"
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                self._gares = [g for g in await self._chercher(user_input["recherche"]) if self._utile(g)]
+            except ApiError:
+                errors["base"] = "cannot_connect"
+            else:
+                if self._gares:
+                    return await self.async_step_choix()
+                errors["base"] = "no_result"
+        return self.async_show_form(
+            step_id="user", data_schema=vol.Schema({vol.Required("recherche"): TEXT}), errors=errors
+        )
+
+    def _utile(self, gare: dict[str, Any]) -> bool:
+        """Une gare n'est proposée que si au moins une de ses sources est utilisable avec les clés."""
+        prim, sncf = self._keys()
+        return bool((gare["idfm"] and prim) or (gare["sncf"] and sncf))
+
+    async def async_step_choix(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            gare = self._gares[int(user_input["choix"])]
+            idfm_id = gare["idfm"]["id"] if gare["idfm"] else ""
+            sncf_id = gare["sncf"]["id"] if gare["sncf"] else ""
+            uid = f"gare|{sncf_id}|{idfm_id}"
+            if any(s.unique_id == uid for s in self._get_entry().subentries.values()):
+                return self.async_abort(reason="already_configured")
+            return self.async_create_entry(
+                title=gare["name"],
+                data={
+                    CONF_NAME: gare["name"],
+                    CONF_IDFM_ID: idfm_id,
+                    CONF_SNCF_ID: sncf_id,
+                    CONF_LON: gare["lon"],
+                    CONF_LAT: gare["lat"],
+                    CONF_COUNT: 20,
+                },
+                unique_id=uid,
+            )
+        options = [SelectOptionDict(value=str(i), label=self._libelle(g)) for i, g in enumerate(self._gares)]
+        return self.async_show_form(
+            step_id="choix",
+            data_schema=vol.Schema(
+                {vol.Required("choix"): SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST))}
+            ),
         )
 
 
@@ -260,11 +371,77 @@ class GareIdfmFlow(_SearchFlow):
         return await self._prim().search(query, "stop_area")
 
 
-class LigneIdfmFlow(_SearchFlow):
-    id_key = CONF_LINE_ID
+class LigneIdfmFlow(ConfigSubentryFlow):
+    """Une ligne IDFM : on choisit le mode, puis la ligne dans une liste (le bus se cherche par numéro).
 
-    async def _search(self, query: str) -> list[tuple[str, str]]:
-        return await self._prim().search(query, "line")
+    La liste vient du référentiel officiel des lignes d'Île-de-France Mobilités (sans clé), pas d'une
+    recherche par nom : plus besoin de deviner comment s'écrit « RER A » ou « T3a ».
+    """
+
+    def __init__(self) -> None:
+        self._mode = ""
+        self._lignes: list[tuple[str, str]] = []
+
+    def _client(self) -> IdfmLignesClient:
+        return IdfmLignesClient(async_get_clientsession(self.hass))
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            self._mode = user_input["mode"]
+            if self._mode == "bus":
+                return await self.async_step_bus()
+            return await self._lister("")
+        options = [SelectOptionDict(value=k, label=v[0]) for k, v in MODES_LIGNE.items()]
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema(
+                {vol.Required("mode"): SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST))}
+            ),
+        )
+
+    async def async_step_bus(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            return await self._lister(user_input["numero"].strip())
+        return self.async_show_form(step_id="bus", data_schema=vol.Schema({vol.Required("numero"): TEXT}), errors=errors)
+
+    async def _lister(self, requete: str) -> SubentryFlowResult:
+        try:
+            self._lignes = await self._client().lignes(self._mode, requete)
+        except ApiError:
+            return self._erreur("cannot_connect")
+        if not self._lignes:
+            return self._erreur("no_result")
+        return await self.async_step_choix()
+
+    def _erreur(self, code: str) -> SubentryFlowResult:
+        step = "bus" if self._mode == "bus" else "user"
+        schema = vol.Schema({vol.Required("numero"): TEXT}) if self._mode == "bus" else vol.Schema(
+            {
+                vol.Required("mode"): SelectSelector(
+                    SelectSelectorConfig(
+                        options=[SelectOptionDict(value=k, label=v[0]) for k, v in MODES_LIGNE.items()],
+                        mode=SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        return self.async_show_form(step_id=step, data_schema=schema, errors={"base": code})
+
+    async def async_step_choix(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if user_input is not None:
+            ident = user_input["choix"]
+            name = next((n for i, n in self._lignes if i == ident), ident)
+            if any(s.unique_id == ident for s in self._get_entry().subentries.values()):
+                return self.async_abort(reason="already_configured")
+            return self.async_create_entry(title=name, data={CONF_LINE_ID: ident, CONF_NAME: name}, unique_id=ident)
+        options = [SelectOptionDict(value=i, label=n) for i, n in self._lignes]
+        return self.async_show_form(
+            step_id="choix",
+            data_schema=vol.Schema(
+                {vol.Required("choix"): SelectSelector(SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST))}
+            ),
+        )
 
 
 class GareSncfFlow(_SearchFlow):
@@ -316,23 +493,41 @@ class TrajetSncfFlow(ConfigSubentryFlow):
             fn = next((n for i, n in self._from if i == fr), fr)
             tn = next((n for i, n in self._to if i == to), to)
             start, end = user_input[CONF_START], user_input[CONF_END]
-            title = f"{fn} → {tn} ({start[:5]}-{end[:5]})"
-            uid = f"{fr}|{to}|{start}|{end}"
-            if any(s.unique_id == uid for s in self._get_entry().subentries.values()):
+            count = int(user_input.get(CONF_COUNT, 10))
+            entry = self._get_entry()
+
+            def trajet(a: str, an: str, b: str, bn: str) -> tuple[str, dict[str, Any], str]:
+                return (
+                    f"{an} → {bn} ({start[:5]}-{end[:5]})",
+                    {
+                        CONF_FROM: a,
+                        CONF_TO: b,
+                        CONF_FROM_NAME: an,
+                        CONF_TO_NAME: bn,
+                        CONF_START: start,
+                        CONF_END: end,
+                        CONF_COUNT: count,
+                    },
+                    f"{a}|{b}|{start}|{end}",
+                )
+
+            title, data, uid = trajet(fr, fn, to, tn)
+            if any(s.unique_id == uid for s in entry.subentries.values()):
                 return self.async_abort(reason="already_configured")
-            return self.async_create_entry(
-                title=title,
-                data={
-                    CONF_FROM: fr,
-                    CONF_TO: to,
-                    CONF_FROM_NAME: fn,
-                    CONF_TO_NAME: tn,
-                    CONF_START: start,
-                    CONF_END: end,
-                    CONF_COUNT: int(user_input.get(CONF_COUNT, 10)),
-                },
-                unique_id=uid,
-            )
+            if user_input.get("retour"):
+                # Le retour est un second trajet : on l'ajoute ici, l'aller est créé par le formulaire.
+                r_title, r_data, r_uid = trajet(to, tn, fr, fn)
+                if not any(s.unique_id == r_uid for s in entry.subentries.values()):
+                    self.hass.config_entries.async_add_subentry(
+                        entry,
+                        ConfigSubentry(
+                            data=MappingProxyType(r_data),
+                            subentry_type=SUB_TRAJET_SNCF,
+                            title=r_title,
+                            unique_id=r_uid,
+                        ),
+                    )
+            return self.async_create_entry(title=title, data=data, unique_id=uid)
 
         def sel(results: list[tuple[str, str]]) -> SelectSelector:
             return SelectSelector(
@@ -352,6 +547,7 @@ class TrajetSncfFlow(ConfigSubentryFlow):
                     vol.Required(CONF_COUNT, default=10): NumberSelector(
                         NumberSelectorConfig(min=1, max=20, step=1, mode=NumberSelectorMode.BOX)
                     ),
+                    vol.Optional("retour", default=False): BooleanSelector(),
                 }
             ),
         )
