@@ -1,0 +1,201 @@
+"""Capteurs : un par gare, ligne ou trajet, plus le diagnostic de chaque source."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
+
+from . import ComposteurConfigEntry
+from .const import CONF_LINE_ID, CONF_STOP_ID, SUB_GARE_IDFM, SUB_GARE_SNCF, SUB_LIGNE_IDFM, SUB_TRAJET_SNCF
+from .coordinator import ComposteurCoordinator
+from .entity import SOURCES, SubentryEntity, main_device, to_dt
+
+LIST_LIMIT = 40
+_GRACE = timedelta(seconds=30)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ComposteurConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
+) -> None:
+    coords = entry.runtime_data.coordinators
+    async_add_entities([SourceSensor(c) for c in coords.values()])
+    for coord in coords.values():
+        for sub in coord.subentries:
+            if sub.subentry_type == SUB_LIGNE_IDFM:
+                ent: SensorEntity = TraficSensor(coord, sub, "trafic")
+            elif sub.subentry_type == SUB_TRAJET_SNCF:
+                ent = NextSensor(coord, sub, "prochain_train", "trains")
+            elif sub.subentry_type in (SUB_GARE_IDFM, SUB_GARE_SNCF):
+                ent = NextSensor(coord, sub, "prochain_depart", "departs")
+            else:
+                continue
+            async_add_entities([ent], config_subentry_id=sub.subentry_id)
+
+
+class NextSensor(SubentryEntity, SensorEntity):
+    """Prochain départ (horodatage) ; la liste complète en attribut."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _unrecorded_attributes = frozenset({"departs", "trains"})
+
+    def __init__(self, coordinator: ComposteurCoordinator, subentry, key: str, list_key: str) -> None:
+        super().__init__(coordinator, subentry, key)
+        self._list_key = list_key
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # Trains SNCF : la voie vient des départs IDFM (même numéro de train), suivre leurs mises à jour.
+        if self.subentry.subentry_type in (SUB_TRAJET_SNCF, SUB_GARE_SNCF):
+            for key in ("sncf_voies", "idfm_departs"):
+                if (other := self._coord(key)) is not None:
+                    self.async_on_remove(other.async_add_listener(self.async_write_ha_state))
+
+    def _coord(self, key: str):
+        return self.coordinator.config_entry.runtime_data.coordinators.get(key)
+
+    def _voie(self, item: dict[str, Any]) -> str:
+        """Voie d'un train SNCF : flux SNCF temps réel (numéro + gare), sinon départs IDFM (numéro)."""
+        num = item.get("numero")
+        if not num:
+            return ""
+        if (sv := self._coord("sncf_voies")) is not None and item.get("uic"):
+            if voie := (sv.data or {}).get(f"{num}|{item['uic']}"):
+                return voie
+        if (idfm := self._coord("idfm_departs")) is not None:
+            for slot in (idfm.data or {}).values():
+                for d in slot.get("donnees") or []:
+                    if d.get("numero") == num and d.get("voie"):
+                        return d["voie"]
+        return ""
+
+    def _upcoming(self) -> list[dict[str, Any]]:
+        now = dt_util.now()
+        items = self.slot.get("donnees") or []
+        sncf = self.subentry.subentry_type in (SUB_TRAJET_SNCF, SUB_GARE_SNCF)
+        out = []
+        for d in items:
+            t = to_dt(d.get("depart"))
+            if t is None or t < now - _GRACE:
+                continue
+            if sncf and not d.get("voie") and (voie := self._voie(d)):
+                d = {**d, "voie": voie}
+            out.append(d)
+            if len(out) >= LIST_LIMIT:
+                break
+        return out
+
+    @property
+    def native_value(self) -> datetime | None:
+        items = self._upcoming()
+        return to_dt(items[0]["depart"]) if items else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        items = self._upcoming()
+        attrs = self.base_attrs()
+        attrs[self._list_key] = items
+        if items:
+            attrs["retard"] = items[0].get("retard", 0)
+            attrs["destination"] = items[0].get("destination") or items[0].get("direction") or ""
+            attrs["voie"] = items[0].get("voie") or ""
+        if self.subentry.subentry_type in (SUB_GARE_IDFM, SUB_GARE_SNCF):
+            attrs["stop_id"] = self.subentry.data.get(CONF_STOP_ID)
+        return attrs
+
+
+
+ETATS = {"BLOCKING": "Interrompu", "DISTURBED": "Perturbé", "INFORMATION": "Info"}
+
+
+class TraficSensor(SubentryEntity, SensorEntity):
+    """Info trafic d'une ligne : OK, Travaux, Perturbé, Interrompu ou Info."""
+
+    _unrecorded_attributes = frozenset({"perturbations"})
+
+    @property
+    def _data(self) -> dict[str, Any]:
+        return self.slot.get("donnees") or {}
+
+    @property
+    def native_value(self) -> str | None:
+        if not self.slot:
+            return None
+        live = [p for p in self._data.get("perturbations") or [] if p["en_cours"] and not p["ascenseur"]]
+        if not live:
+            return "OK"
+        sev = {p["severite"] for p in live}
+        if "BLOCKING" in sev:
+            return "Interrompu"
+        if "DISTURBED" in sev:
+            return "Perturbé"
+        if any(p["cause"] == "WORKS" for p in live):
+            return "Travaux"
+        return "Info"
+
+    @property
+    def icon(self) -> str:
+        return {
+            "OK": "mdi:check-circle-outline",
+            "Travaux": "mdi:hammer-wrench",
+            "Perturbé": "mdi:alert-outline",
+            "Interrompu": "mdi:close-octagon-outline",
+        }.get(self.native_value or "", "mdi:information-outline")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = self._data
+        items = d.get("perturbations") or []
+        attrs = self.base_attrs()
+        attrs.update(
+            {
+                "line_id": self.subentry.data.get(CONF_LINE_ID),
+                "ligne": d.get("nom") or "",
+                "code": d.get("code") or "",
+                "mode": d.get("mode") or "",
+                "en_cours": sum(1 for p in items if p["en_cours"] and not p["ascenseur"]),
+                "a_venir": sum(1 for p in items if not p["en_cours"] and not p["ascenseur"]),
+                "ascenseurs_en_panne": sum(1 for p in items if p["en_cours"] and p["ascenseur"]),
+                "perturbations": items,
+            }
+        )
+        return attrs
+
+
+class SourceSensor(CoordinatorEntity, SensorEntity):
+    """Diagnostic : dernière actualisation réussie d'une source."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "derniere_actualisation"
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator)
+        entry = coordinator.config_entry
+        self._attr_unique_id = f"{entry.entry_id}_{coordinator.source}_maj"
+        self._attr_translation_placeholders = {"source": SOURCES.get(coordinator.source, coordinator.source)}
+        self._attr_device_info = main_device(entry)
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self.coordinator.last_success
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "source": self.coordinator.source,
+            "refus_429": self.coordinator.refus_429,
+            "erreur": self.coordinator.last_error,
+            "abonnements": len(self.coordinator.subentries),
+        }

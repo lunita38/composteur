@@ -1,0 +1,290 @@
+"""Coordinateurs : une source = un coordinateur, une mémoire et un bouton « Actualiser »."""
+
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+import logging
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+import xml.etree.ElementTree as ET
+
+from .api import (
+    ApiError,
+    AuthError,
+    PrimClient,
+    RateLimitError,
+    SncfClient,
+    fetch_siri_et,
+    parse_line_disruptions,
+    parse_siri_platforms,
+)
+from .const import (
+    CONF_COUNT,
+    CONF_END,
+    CONF_FROM,
+    CONF_LINE_ID,
+    CONF_NIGHT_END,
+    CONF_NIGHT_PAUSE,
+    CONF_NIGHT_START,
+    CONF_START,
+    CONF_STOP_ID,
+    CONF_TO,
+    DEFAULT_NIGHT_END,
+    DEFAULT_NIGHT_START,
+    DOMAIN,
+    SRC_IDFM_DEPARTS,
+    SRC_IDFM_TRAFIC,
+    SRC_SNCF,
+    SRC_SNCF_VOIES,
+    SUB_GARE_IDFM,
+    SUB_GARE_SNCF,
+    SUB_LIGNE_IDFM,
+    SUB_TRAJET_SNCF,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _parse_time(value: str | None, default: str) -> time:
+    try:
+        return time.fromisoformat(value or default)
+    except ValueError:
+        return time.fromisoformat(default)
+
+
+class ComposteurCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
+    """Base : garde la dernière réponse valide de chaque sous-entrée.
+
+    data = {subentry_id: {"donnees": …, "maj": iso, "memorise": bool, "erreur": str | None}}
+    """
+
+    source: str = ""
+    subentry_types: tuple[str, ...] = ()
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_{self.source}",
+            update_interval=timedelta(minutes=max(1, minutes)),
+        )
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.{self.source}")
+        self.last_success: datetime | None = None
+        self.refus_429 = 0
+        self.last_error: str | None = None
+        self._forced = False
+        self.data = {}
+
+    @property
+    def subentries(self) -> list[ConfigSubentry]:
+        return [s for s in self.config_entry.subentries.values() if s.subentry_type in self.subentry_types]
+
+    async def async_load(self) -> None:
+        """Recharge la mémoire du dernier démarrage (évite un écran vide ou un 429 au démarrage)."""
+        stored = await self._store.async_load() or {}
+        ids = {s.subentry_id for s in self.subentries}
+        self.data = {k: {**v, "memorise": True} for k, v in (stored.get("data") or {}).items() if k in ids}
+        if stored.get("last_success"):
+            self.last_success = dt_util.parse_datetime(stored["last_success"])
+        self.refus_429 = int(stored.get("refus_429") or 0)
+
+    def _night(self) -> bool:
+        opts = self.config_entry.options
+        if not opts.get(CONF_NIGHT_PAUSE, True):
+            return False
+        start = _parse_time(opts.get(CONF_NIGHT_START), DEFAULT_NIGHT_START)
+        end = _parse_time(opts.get(CONF_NIGHT_END), DEFAULT_NIGHT_END)
+        now = dt_util.now().time()
+        return start <= now < end if start <= end else (now >= start or now < end)
+
+    async def _async_update_data(self) -> dict[str, dict[str, Any]]:
+        subs = self.subentries
+        if not subs:
+            return {}
+        # Une actualisation demandée (bouton) passe outre la pause de nuit.
+        if self._night() and self.data and not self._forced:
+            return self.data
+        self._forced = False
+        result = dict(self.data or {})
+        ok = 0
+        errors: list[str] = []
+        try:
+            fresh = await self._fetch(subs)
+        except AuthError as err:
+            raise UpdateFailed(f"Clé refusée par l'API : {err}") from err
+        except RateLimitError:
+            self.refus_429 += 1
+            fresh = {}
+            errors.append("429")
+        except ApiError as err:
+            fresh = {}
+            errors.append(str(err))
+        now = dt_util.now().isoformat()
+        for sub in subs:
+            sid = sub.subentry_id
+            value = fresh.get(sid)
+            if isinstance(value, Exception):
+                if isinstance(value, RateLimitError):
+                    self.refus_429 += 1
+                errors.append(str(value))
+                value = None
+            if value is not None:
+                ok += 1
+                result[sid] = {"donnees": value, "maj": now, "memorise": False, "erreur": None}
+            elif sid in result:
+                result[sid] = {**result[sid], "memorise": True, "erreur": errors[-1] if errors else None}
+        for sid in list(result):
+            if sid not in {s.subentry_id for s in subs}:
+                result.pop(sid)
+        self.last_error = errors[-1] if errors else None
+        if ok:
+            self.last_success = dt_util.now()
+        elif not result:
+            raise UpdateFailed(self.last_error or "aucune donnée")
+        self._store.async_delay_save(
+            lambda: {
+                "data": result,
+                "last_success": self.last_success.isoformat() if self.last_success else None,
+                "refus_429": self.refus_429,
+            },
+            5,
+        )
+        return result
+
+    async def async_force_refresh(self) -> None:
+        self._forced = True
+        await self.async_request_refresh()
+
+    async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
+        raise NotImplementedError
+
+
+class IdfmDepartsCoordinator(ComposteurCoordinator):
+    source = SRC_IDFM_DEPARTS
+    subentry_types = (SUB_GARE_IDFM,)
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: PrimClient) -> None:
+        super().__init__(hass, entry, minutes)
+        self.client = client
+
+    async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for sub in subs:
+            try:
+                out[sub.subentry_id] = await self.client.stop_monitoring(sub.data[CONF_STOP_ID])
+            except AuthError:
+                raise
+            except ApiError as err:
+                out[sub.subentry_id] = err
+        return out
+
+
+class IdfmTraficCoordinator(ComposteurCoordinator):
+    source = SRC_IDFM_TRAFIC
+    subentry_types = (SUB_LIGNE_IDFM,)
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: PrimClient) -> None:
+        super().__init__(hass, entry, minutes)
+        self.client = client
+
+    async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
+        bulk = await self.client.disruptions_bulk()  # un seul appel pour toutes les lignes
+        now = dt_util.now().replace(tzinfo=None)
+        return {s.subentry_id: parse_line_disruptions(bulk, s.data[CONF_LINE_ID], now) for s in subs}
+
+
+class SncfCoordinator(ComposteurCoordinator):
+    source = SRC_SNCF
+    subentry_types = (SUB_TRAJET_SNCF, SUB_GARE_SNCF)
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: SncfClient) -> None:
+        super().__init__(hass, entry, minutes)
+        self.client = client
+
+    async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        now = dt_util.now().replace(tzinfo=None, microsecond=0)
+        for sub in subs:
+            try:
+                if sub.subentry_type == SUB_GARE_SNCF:
+                    out[sub.subentry_id] = await self.client.departures(
+                        sub.data[CONF_STOP_ID], int(sub.data.get(CONF_COUNT, 20))
+                    )
+                else:
+                    out[sub.subentry_id] = await self._trajet(sub, now)
+            except AuthError:
+                raise
+            except ApiError as err:
+                out[sub.subentry_id] = err
+        return out
+
+    async def _trajet(self, sub: ConfigSubentry, now: datetime) -> list[dict[str, Any]]:
+        """Trains du créneau : aujourd'hui si le créneau n'est pas fini, sinon demain."""
+        start = _parse_time(sub.data.get(CONF_START), "00:00:00")
+        end = _parse_time(sub.data.get(CONF_END), "23:59:59")
+        day = now.date()
+        if now.time() > end:
+            day += timedelta(days=1)
+        begin = datetime.combine(day, start)
+        when = max(begin, now - timedelta(minutes=10))
+        limit = datetime.combine(day, end)
+        trains = await self.client.journeys(
+            sub.data[CONF_FROM], sub.data[CONF_TO], when, int(sub.data.get(CONF_COUNT, 10))
+        )
+        return [t for t in trains if t["depart"] and t["depart"] <= limit.isoformat()]
+
+
+class SncfVoiesCoordinator(DataUpdateCoordinator[dict[str, str]]):
+    """Voies annoncées par le flux SNCF temps réel (sans clé). data = {"numéro|UIC": voie}."""
+
+    source = SRC_SNCF_VOIES
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, session) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_{self.source}",
+            update_interval=timedelta(minutes=2),  # rythme de publication du flux
+        )
+        self._session = session
+        self.last_success: datetime | None = None
+        self.refus_429 = 0
+        self.last_error: str | None = None
+        self.data = {}
+
+    @property
+    def subentries(self) -> list[ConfigSubentry]:
+        return [
+            s for s in self.config_entry.subentries.values() if s.subentry_type in (SUB_TRAJET_SNCF, SUB_GARE_SNCF)
+        ]
+
+    async def async_load(self) -> None:
+        """Rien à recharger : les voies ne valent que pour l'heure qui vient."""
+
+    async def _async_update_data(self) -> dict[str, str]:
+        if not self.subentries:
+            return {}
+        try:
+            raw = await fetch_siri_et(self._session)
+            data = await self.hass.async_add_executor_job(parse_siri_platforms, raw)
+        except RateLimitError:
+            self.refus_429 += 1
+            self.last_error = "429"
+            return self.data or {}
+        except (ApiError, ET.ParseError) as err:
+            self.last_error = str(err)
+            return self.data or {}
+        self.last_error = None
+        self.last_success = dt_util.now()
+        return data
+
+    async def async_force_refresh(self) -> None:
+        await self.async_request_refresh()

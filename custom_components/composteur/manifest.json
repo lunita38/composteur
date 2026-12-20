@@ -1,0 +1,13 @@
+{
+  "domain": "composteur",
+  "name": "Composteur",
+  "codeowners": ["@lunita38"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend"],
+  "documentation": "https://github.com/lunita38/composteur",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/lunita38/composteur/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

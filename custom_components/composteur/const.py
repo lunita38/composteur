@@ -1,0 +1,55 @@
+"""Constantes de Composteur."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+DOMAIN = "composteur"
+VERSION: str = json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"]
+CARDS_URL = "/composteur/composteur-cards.js"
+
+# Clés d'API (entrée principale)
+CONF_PRIM_KEY = "prim_key"
+CONF_SNCF_KEY = "sncf_key"
+
+# Options
+CONF_IDFM_DEPARTS_INTERVAL = "idfm_departs_interval"
+CONF_IDFM_TRAFIC_INTERVAL = "idfm_trafic_interval"
+CONF_SNCF_INTERVAL = "sncf_interval"
+CONF_NIGHT_PAUSE = "night_pause"
+CONF_NIGHT_START = "night_start"
+CONF_NIGHT_END = "night_end"
+
+DEFAULT_IDFM_DEPARTS_INTERVAL = 3  # minutes
+DEFAULT_IDFM_TRAFIC_INTERVAL = 5  # minutes
+DEFAULT_SNCF_INTERVAL = 5  # minutes
+DEFAULT_NIGHT_START = "01:00:00"
+DEFAULT_NIGHT_END = "05:00:00"
+
+# Types de sous-entrées
+SUB_GARE_IDFM = "gare_idfm"
+SUB_LIGNE_IDFM = "ligne_idfm"
+SUB_TRAJET_SNCF = "trajet_sncf"
+SUB_GARE_SNCF = "gare_sncf"
+
+# Données des sous-entrées
+CONF_STOP_ID = "stop_id"  # IDFM : STIF:StopArea:SP:71139:
+CONF_LINE_ID = "line_id"  # IDFM : line:IDFM:C01384
+CONF_FROM = "from_id"  # SNCF : stop_area:SNCF:87...
+CONF_TO = "to_id"
+CONF_FROM_NAME = "from_name"
+CONF_TO_NAME = "to_name"
+CONF_START = "start_time"
+CONF_END = "end_time"
+CONF_NAME = "name"
+CONF_MODES = "modes"
+CONF_COUNT = "count"
+
+# Sources (une par coordinateur, un bouton « Actualiser » chacune)
+SRC_IDFM_DEPARTS = "idfm_departs"
+SRC_IDFM_TRAFIC = "idfm_trafic"
+SRC_SNCF = "sncf"
+SRC_SNCF_VOIES = "sncf_voies"
+
+MODES_IDFM = ["train", "rer", "metro", "tram", "bus", "autre"]

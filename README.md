@@ -1,0 +1,41 @@
+# Composteur 🎫
+
+Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
+
+## Dernière version : 0.1.0
+
+Première version : départs IDFM, info trafic IDFM, trajets et gares SNCF, voie des trains, mémoire en cas de refus 429, un bouton « Actualiser » par source. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+
+## Installation
+
+1. Dans **Paramètres › Marketplace**, ajoute ce dépôt (**Ajouter depuis un lien**) comme intégration, puis installe **Composteur**.
+2. Redémarre Home Assistant.
+3. **Paramètres › Appareils et services › Ajouter une intégration › Composteur**.
+4. Saisis au moins une clé :
+   - **Clé PRIM** (facultative) : sur [prim.iledefrance-mobilites.fr](https://prim.iledefrance-mobilites.fr/), pour l'Île-de-France.
+   - **Jeton SNCF** (facultatif) : sur [numerique.sncf.com](https://numerique.sncf.com/startup/api/), pour toute la France.
+5. Sur la page de l'intégration, ajoute tes **gares**, **lignes** et **trajets** (bouton « Ajouter » de chaque type). La recherche se fait par nom ; tu peux aussi saisir l'identifiant à la main.
+
+## Ce que tu obtiens
+
+| Ajout | Entité | État | Attributs principaux |
+| --- | --- | --- | --- |
+| Gare ou arrêt IDFM | Prochain départ | horodatage | `departs` (ligne, mode, destination, voie, numéro, mission), `memorise` |
+| Ligne IDFM | Info trafic | OK, Travaux, Perturbé, Interrompu, Info | `perturbations`, `en_cours`, `a_venir`, `ascenseurs_en_panne` |
+| Trajet SNCF | Prochain train | horodatage | `trains` (départ, arrivée, retard, voie, numéro, messages), `voie`, `retard` |
+| Gare SNCF | Prochain départ | horodatage | `departs` (destination, numéro, voie, retard) |
+| Chaque source | Actualiser (bouton), Dernière actualisation | horodatage | `refus_429`, `erreur` |
+
+Les longues listes ne sont pas enregistrées dans l'historique, pour ne pas alourdir la base de données.
+
+## La voie des trains SNCF
+
+L'API SNCF ne donne pas la voie. Composteur la prend dans le [flux SNCF temps réel](https://transport.data.gouv.fr/datasets/horaires-sncf) (SIRI Lite, sans clé, trains de l'heure qui vient, environ 12 Mo toutes les 2 minutes) et, pour les trains d'Île-de-France, dans les départs IDFM. Elle apparaît dès qu'elle est annoncée en gare.
+
+## Options
+
+Intervalles d'actualisation par source et pause de nuit (par défaut de 1 h à 5 h) pour ménager les quotas des API. Un appui sur un bouton « Actualiser » passe outre la pause.
+
+## Données
+
+Île-de-France Mobilités (PRIM), SNCF (api.sncf.com) et SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr), sous leurs licences respectives.

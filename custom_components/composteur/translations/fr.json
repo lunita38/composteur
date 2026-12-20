@@ -1,0 +1,212 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Composteur",
+        "description": "Saisis au moins une clé. La clé PRIM (Île-de-France Mobilités) sert aux départs en temps réel et à l'info trafic en Île-de-France. Le jeton SNCF sert aux trajets et aux départs dans toutes les gares de France.",
+        "data": {
+          "prim_key": "Clé API PRIM (facultative)",
+          "sncf_key": "Jeton API SNCF (facultatif)"
+        }
+      },
+      "reconfigure": {
+        "title": "Clés d'API",
+        "data": {
+          "prim_key": "Clé API PRIM",
+          "sncf_key": "Jeton API SNCF"
+        }
+      }
+    },
+    "error": {
+      "no_key": "Saisis au moins une clé.",
+      "invalid_key": "Clé refusée par l'API.",
+      "cannot_connect": "L'API ne répond pas."
+    },
+    "abort": {
+      "already_configured": "Composteur est déjà installé : ajoute tes gares, lignes et trajets depuis sa page.",
+      "reconfigure_successful": "Clés mises à jour."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Actualisation",
+        "data": {
+          "idfm_departs_interval": "Départs IDFM : toutes les",
+          "idfm_trafic_interval": "Info trafic IDFM : toutes les",
+          "sncf_interval": "SNCF : toutes les",
+          "night_pause": "Pause de nuit (économise le quota)",
+          "night_start": "Début de la pause",
+          "night_end": "Fin de la pause"
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "gare_idfm": {
+      "initiate_flow": {
+        "user": "Gare ou arrêt IDFM"
+      },
+      "entry_type": "Gare ou arrêt IDFM",
+      "step": {
+        "user": {
+          "title": "Gare ou arrêt IDFM",
+          "description": "Départs en temps réel (train, RER, métro, tram, bus) d'un arrêt d'Île-de-France.",
+          "data": {
+            "recherche": "Nom de l'arrêt",
+            "manuel": "Saisir l'identifiant à la main"
+          }
+        },
+        "choix": {
+          "title": "Gare ou arrêt IDFM",
+          "data": {
+            "choix": "Résultat"
+          }
+        },
+        "manuel": {
+          "title": "Gare ou arrêt IDFM",
+          "data": {
+            "stop_id": "Identifiant (STIF:StopArea:SP:71139:)",
+            "line_id": "Identifiant (STIF:StopArea:SP:71139:)",
+            "name": "Nom affiché"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "L'API ne répond pas.",
+        "no_result": "Aucun résultat : essaie un autre nom."
+      },
+      "abort": {
+        "already_configured": "Déjà ajouté."
+      }
+    },
+    "ligne_idfm": {
+      "initiate_flow": {
+        "user": "Ligne IDFM (info trafic)"
+      },
+      "entry_type": "Ligne IDFM (info trafic)",
+      "step": {
+        "user": {
+          "title": "Ligne IDFM (info trafic)",
+          "description": "Travaux, perturbations et ascenseurs en panne d'une ligne d'Île-de-France.",
+          "data": {
+            "recherche": "Nom de la ligne (ex. Métro 14)",
+            "manuel": "Saisir l'identifiant à la main"
+          }
+        },
+        "choix": {
+          "title": "Ligne IDFM (info trafic)",
+          "data": {
+            "choix": "Résultat"
+          }
+        },
+        "manuel": {
+          "title": "Ligne IDFM (info trafic)",
+          "data": {
+            "stop_id": "Identifiant (line:IDFM:C01384)",
+            "line_id": "Identifiant (line:IDFM:C01384)",
+            "name": "Nom affiché"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "L'API ne répond pas.",
+        "no_result": "Aucun résultat : essaie un autre nom."
+      },
+      "abort": {
+        "already_configured": "Déjà ajouté."
+      }
+    },
+    "gare_sncf": {
+      "initiate_flow": {
+        "user": "Gare SNCF (départs)"
+      },
+      "entry_type": "Gare SNCF (départs)",
+      "step": {
+        "user": {
+          "title": "Gare SNCF (départs)",
+          "description": "Départs de toutes les gares SNCF de France, avec la voie quand elle est annoncée.",
+          "data": {
+            "recherche": "Nom de la gare",
+            "manuel": "Saisir l'identifiant à la main"
+          }
+        },
+        "choix": {
+          "title": "Gare SNCF (départs)",
+          "data": {
+            "choix": "Résultat"
+          }
+        },
+        "manuel": {
+          "title": "Gare SNCF (départs)",
+          "data": {
+            "stop_id": "Identifiant (stop_area:SNC:…)",
+            "line_id": "Identifiant (stop_area:SNC:…)",
+            "name": "Nom affiché"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "L'API ne répond pas.",
+        "no_result": "Aucun résultat : essaie un autre nom."
+      },
+      "abort": {
+        "already_configured": "Déjà ajouté."
+      }
+    },
+    "trajet_sncf": {
+      "initiate_flow": {
+        "user": "Trajet SNCF"
+      },
+      "entry_type": "Trajet SNCF",
+      "step": {
+        "user": {
+          "title": "Trajet SNCF",
+          "description": "Prochains trains entre deux gares de France, sur un créneau horaire.",
+          "data": {
+            "depart": "Gare de départ",
+            "arrivee": "Gare d'arrivée"
+          }
+        },
+        "choix": {
+          "title": "Trajet SNCF",
+          "data": {
+            "from_id": "Départ",
+            "to_id": "Arrivée",
+            "start_time": "Début du créneau",
+            "end_time": "Fin du créneau",
+            "count": "Nombre de trains"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "L'API ne répond pas.",
+        "no_result": "Gare introuvable : essaie un autre nom."
+      },
+      "abort": {
+        "already_configured": "Ce trajet existe déjà."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "prochain_depart": {
+        "name": "Prochain départ"
+      },
+      "prochain_train": {
+        "name": "Prochain train"
+      },
+      "trafic": {
+        "name": "Info trafic"
+      },
+      "derniere_actualisation": {
+        "name": "Dernière actualisation {source}"
+      }
+    },
+    "button": {
+      "actualiser": {
+        "name": "Actualiser {source}"
+      }
+    }
+  }
+}

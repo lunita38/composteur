@@ -1,0 +1,98 @@
+"""Composteur : départs, trajets et info trafic des transports en commun (IDFM et SNCF)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+
+from .api import PrimClient, SncfClient
+from .const import (
+    CARDS_URL,
+    CONF_IDFM_DEPARTS_INTERVAL,
+    CONF_IDFM_TRAFIC_INTERVAL,
+    CONF_PRIM_KEY,
+    CONF_SNCF_INTERVAL,
+    CONF_SNCF_KEY,
+    DEFAULT_IDFM_DEPARTS_INTERVAL,
+    DEFAULT_IDFM_TRAFIC_INTERVAL,
+    DEFAULT_SNCF_INTERVAL,
+    DOMAIN,
+    VERSION,
+)
+from .coordinator import (
+    ComposteurCoordinator,
+    IdfmDepartsCoordinator,
+    IdfmTraficCoordinator,
+    SncfCoordinator,
+    SncfVoiesCoordinator,
+)
+
+PLATFORMS = ["sensor", "button"]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+@dataclass
+class ComposteurData:
+    """Coordinateurs actifs, par source."""
+
+    coordinators: dict[str, ComposteurCoordinator | SncfVoiesCoordinator]
+
+
+type ComposteurConfigEntry = ConfigEntry[ComposteurData]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Sert les cartes du tableau de bord : aucune ressource à ajouter à la main."""
+    js = Path(__file__).parent / "www" / "composteur-cards.js"
+    if js.is_file():
+        await hass.http.async_register_static_paths([StaticPathConfig(CARDS_URL, str(js), False)])
+        add_extra_js_url(hass, f"{CARDS_URL}?v={VERSION}")
+    return True
+
+
+def _key(entry: ConfigEntry, name: str) -> str:
+    return str(entry.options.get(name) or entry.data.get(name) or "").strip()
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -> bool:
+    session = async_get_clientsession(hass)
+    opts = entry.options
+    coords: dict[str, ComposteurCoordinator] = {}
+    if prim := _key(entry, CONF_PRIM_KEY):
+        client = PrimClient(session, prim)
+        coords["idfm_departs"] = IdfmDepartsCoordinator(
+            hass, entry, int(opts.get(CONF_IDFM_DEPARTS_INTERVAL, DEFAULT_IDFM_DEPARTS_INTERVAL)), client
+        )
+        coords["idfm_trafic"] = IdfmTraficCoordinator(
+            hass, entry, int(opts.get(CONF_IDFM_TRAFIC_INTERVAL, DEFAULT_IDFM_TRAFIC_INTERVAL)), client
+        )
+    if sncf := _key(entry, CONF_SNCF_KEY):
+        coords["sncf"] = SncfCoordinator(
+            hass, entry, int(opts.get(CONF_SNCF_INTERVAL, DEFAULT_SNCF_INTERVAL)), SncfClient(session, sncf)
+        )
+        coords["sncf_voies"] = SncfVoiesCoordinator(hass, entry, session)
+    for coord in coords.values():
+        await coord.async_load()
+        if coord.subentries:
+            entry.async_create_background_task(hass, coord.async_refresh(), f"{DOMAIN}_{coord.source}_first")
+    entry.runtime_data = ComposteurData(coords)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def _async_reload(hass: HomeAssistant, entry: ComposteurConfigEntry) -> None:
+    """Options modifiées ou sous-entrée ajoutée : on recharge."""
+    await hass.config_entries.async_reload(entry.entry_id)

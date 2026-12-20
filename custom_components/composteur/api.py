@@ -1,0 +1,421 @@
+"""Clients des API PRIM (Île-de-France Mobilités) et SNCF (Navitia)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+import html
+import re
+from typing import Any
+
+import aiohttp
+
+PRIM_BASE = "https://prim.iledefrance-mobilites.fr/marketplace"
+SNCF_BASE = "https://api.sncf.com/v1/coverage/sncf"
+TIMEOUT = aiohttp.ClientTimeout(total=30)
+
+# Codes de lignes IDFM (C0xxxx) connus, pour classer les départs par mode.
+RER = {"C01742", "C01743", "C01727", "C01728", "C01729"}
+TRANSILIEN = {"C01730", "C01731", "C01736", "C01737", "C01738", "C01739", "C01740", "C01741", "C01744"}
+METRO = {f"C0{n}" for n in range(1371, 1388)}
+TRAM = {f"C0{n}" for n in range(1389, 1400)} | {"C01774", "C01795", "C01843", "C01999", "C02317", "C02528"}
+
+
+class ApiError(Exception):
+    """Erreur générique d'API."""
+
+
+class AuthError(ApiError):
+    """Clé refusée (401/403)."""
+
+
+class RateLimitError(ApiError):
+    """Quota dépassé (429)."""
+
+
+def _val(x: Any) -> str:
+    """Valeur d'un champ SIRI-lite : chaîne, {'value': …} ou liste de ceux-ci."""
+    if isinstance(x, list):
+        return _val(x[0]) if x else ""
+    if isinstance(x, dict):
+        return str(x.get("value") or "")
+    return str(x or "")
+
+
+def line_code(ref: str) -> str:
+    """Extrait le code C0xxxx d'une référence de ligne IDFM."""
+    m = re.search(r"C\d{5}", ref or "")
+    return m.group(0) if m else ""
+
+
+def line_mode(ref: str, operator: str = "", vehicle_mode: str = "") -> str:
+    """Mode d'une ligne IDFM : train, rer, metro, tram, bus ou autre."""
+    code = line_code(ref)
+    if code in RER:
+        return "rer"
+    if code in TRANSILIEN:
+        return "train"
+    if code in METRO:
+        return "metro"
+    if code in TRAM:
+        return "tram"
+    vm = (vehicle_mode or "").lower()
+    for key, mode in (("rail", "train"), ("metro", "metro"), ("tram", "tram"), ("bus", "bus")):
+        if key in vm:
+            return mode
+    if re.search(r"SNCF", operator or "", re.I):
+        return "train"
+    return "bus" if code else "autre"
+
+
+def strip_html(text: str) -> str:
+    """Texte lisible depuis un message HTML de l'info trafic."""
+    text = re.sub(r"<\s*br\s*/?>|</p>|</li>", "\n", text or "", flags=re.I)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+", " ", text)).strip()
+
+
+def parse_navitia_dt(value: str | None) -> str | None:
+    """« 20261220T091500 » (heure de Paris) → ISO 8601 sans fuseau, ou None."""
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value, "%Y%m%dT%H%M%S").isoformat()
+    except ValueError:
+        return None
+
+
+class _Client:
+    def __init__(self, session: aiohttp.ClientSession) -> None:
+        self._session = session
+
+    async def _get(self, url: str, params: Any = None, **kw: Any) -> Any:
+        try:
+            async with self._session.get(url, params=params, timeout=TIMEOUT, **kw) as resp:
+                if resp.status in (401, 403):
+                    raise AuthError(f"HTTP {resp.status}")
+                if resp.status == 429:
+                    raise RateLimitError("HTTP 429")
+                if resp.status >= 400:
+                    raise ApiError(f"HTTP {resp.status}")
+                return await resp.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            raise ApiError(str(err) or type(err).__name__) from err
+
+
+class PrimClient(_Client):
+    """API PRIM : prochains passages, perturbations groupées, recherche Navitia."""
+
+    def __init__(self, session: aiohttp.ClientSession, key: str) -> None:
+        super().__init__(session)
+        self._headers = {"apikey": key, "Accept": "application/json"}
+
+    async def stop_monitoring(self, stop_id: str) -> list[dict[str, Any]]:
+        """Départs à venir d'un arrêt (SIRI-lite), triés par heure."""
+        data = await self._get(
+            f"{PRIM_BASE}/stop-monitoring", {"MonitoringRef": stop_id}, headers=self._headers
+        )
+        return parse_stop_monitoring(data)
+
+    async def disruptions_bulk(self) -> dict[str, Any]:
+        """Toutes les perturbations du réseau en un seul appel."""
+        return await self._get(f"{PRIM_BASE}/disruptions_bulk/disruptions/v2", headers=self._headers)
+
+    async def search(self, query: str, kind: str) -> list[tuple[str, str]]:
+        """Recherche d'arrêts (kind='stop_area') ou de lignes (kind='line') : [(id, libellé)]."""
+        data = await self._get(
+            f"{PRIM_BASE}/v2/navitia/pt_objects",
+            [("q", query), ("type[]", kind), ("count", "20")],
+            headers=self._headers,
+        )
+        out: list[tuple[str, str]] = []
+        for obj in data.get("pt_objects") or []:
+            oid, name = str(obj.get("id") or ""), str(obj.get("name") or "")
+            if kind == "stop_area":
+                m = re.search(r"stop_area:IDFM:(\d+)", oid)
+                if m:
+                    out.append((f"STIF:StopArea:SP:{m.group(1)}:", name))
+            elif oid.startswith("line:"):
+                out.append((oid, name))
+        return out
+
+
+def parse_stop_monitoring(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Réponse SIRI-lite → liste de départs normalisés."""
+    deliveries = ((data or {}).get("Siri") or {}).get("ServiceDelivery", {}).get("StopMonitoringDelivery") or []
+    visits = (deliveries[0] if deliveries else {}).get("MonitoredStopVisit") or []
+    out: list[dict[str, Any]] = []
+    for v in visits:
+        j = v.get("MonitoredVehicleJourney") or {}
+        c = j.get("MonitoredCall") or {}
+        if c.get("DepartureBoardingActivity") == "noBoarding":
+            continue
+        expected = c.get("ExpectedDepartureTime") or c.get("ExpectedArrivalTime")
+        aimed = c.get("AimedDepartureTime") or c.get("AimedArrivalTime")
+        when = expected or aimed
+        if not when:
+            continue
+        ref = _val(j.get("LineRef"))
+        out.append(
+            {
+                "depart": when,
+                "prevu": aimed,
+                "ligne": _val(j.get("PublishedLineName")) or line_code(ref),
+                "ligne_id": ref,
+                "mode": line_mode(ref, _val(j.get("OperatorRef")), _val(j.get("VehicleMode"))),
+                "destination": _val(j.get("DestinationName")) or _val(c.get("DestinationDisplay")),
+                "direction": _val(j.get("DirectionName")),
+                "voie": _clean_platform(_val(c.get("DeparturePlatformName"))),
+                "statut": str(c.get("DepartureStatus") or ""),
+                "mission": _val(j.get("JourneyNote")),
+                "numero": _val((j.get("TrainNumbers") or {}).get("TrainNumberRef")),
+            }
+        )
+    out.sort(key=lambda d: d["depart"])
+    return out
+
+
+def _clean_platform(value: str) -> str:
+    """Voie annoncée, ou chaîne vide tant qu'elle ne l'est pas (« unknown », « N/A »…)."""
+    v = (value or "").strip()
+    return "" if v.lower() in {"", "unknown", "n/a", "-", "?"} else v
+
+
+def parse_line_disruptions(bulk: dict[str, Any], line_id: str, now: datetime) -> dict[str, Any]:
+    """Perturbations d'une ligne depuis la réponse groupée."""
+    by_id = {d.get("id"): d for d in bulk.get("disruptions") or []}
+    line = next((ln for ln in bulk.get("lines") or [] if ln.get("id") == line_id), None)
+    ids: list[str] = []
+    stops: dict[str, set[str]] = {}
+    for obj in (line or {}).get("impactedObjects") or []:
+        for did in obj.get("disruptionIds") or []:
+            if did not in ids:
+                ids.append(did)
+            if obj.get("type") == "stop_area" and obj.get("name"):
+                stops.setdefault(did, set()).add(str(obj["name"]))
+    items: list[dict[str, Any]] = []
+    for did in ids:
+        d = by_id.get(did)
+        if not d:
+            continue
+        periods = d.get("applicationPeriods") or []
+        begin_end = [(parse_navitia_dt(p.get("begin")), parse_navitia_dt(p.get("end"))) for p in periods]
+        current = next(((b, e) for b, e in begin_end if b and e and b <= now.isoformat() <= e), None)
+        future = sorted((b, e) for b, e in begin_end if b and b > now.isoformat())
+        if not current and not future:
+            continue
+        b, e = current or future[0]
+        tags = list(d.get("tags") or [])
+        items.append(
+            {
+                "id": did,
+                "titre": strip_html(d.get("title") or ""),
+                "message": strip_html(d.get("message") or ""),
+                "cause": d.get("cause") or "",
+                "severite": d.get("severity") or "",
+                "tags": tags,
+                "ascenseur": "Ascenseur" in tags,
+                "debut": b,
+                "fin": e,
+                "en_cours": current is not None,
+                "arrets": sorted(stops.get(did, ())),
+                "maj": parse_navitia_dt(d.get("lastUpdate")),
+            }
+        )
+    items.sort(key=lambda x: (not x["en_cours"], x["debut"] or ""))
+    return {
+        "nom": (line or {}).get("name") or "",
+        "code": (line or {}).get("shortName") or "",
+        "mode": (line or {}).get("mode") or "",
+        "perturbations": items,
+    }
+
+
+class SncfClient(_Client):
+    """API SNCF (Navitia, toute la France)."""
+
+    def __init__(self, session: aiohttp.ClientSession, key: str) -> None:
+        super().__init__(session)
+        self._auth = aiohttp.BasicAuth(key, "")
+
+    async def search(self, query: str) -> list[tuple[str, str]]:
+        data = await self._get(
+            f"{SNCF_BASE}/places", [("q", query), ("type[]", "stop_area"), ("count", "20")], auth=self._auth
+        )
+        return [
+            (str(p["id"]), str(p.get("name") or p["id"]))
+            for p in data.get("places") or []
+            if str(p.get("id", "")).startswith("stop_area:")
+        ]
+
+    async def journeys(self, from_id: str, to_id: str, when: datetime, count: int) -> list[dict[str, Any]]:
+        """Trains directs ou avec correspondance à partir de « when »."""
+        data = await self._get(
+            f"{SNCF_BASE}/journeys",
+            {
+                "from": from_id,
+                "to": to_id,
+                "datetime": when.strftime("%Y%m%dT%H%M%S"),
+                "count": str(count),
+                "min_nb_journeys": str(count),
+                "data_freshness": "realtime",
+            },
+            auth=self._auth,
+        )
+        disruptions = {d.get("id"): d for d in data.get("disruptions") or []}
+        out = []
+        for jn in data.get("journeys") or []:
+            pt = [s for s in jn.get("sections") or [] if s.get("type") == "public_transport"]
+            if not pt:
+                continue
+            first, last = pt[0], pt[-1]
+            uic = _uic((first.get("from") or {}).get("stop_point"))
+            info = first.get("display_informations") or {}
+            dep = parse_navitia_dt(first.get("departure_date_time"))
+            base_dep = parse_navitia_dt(first.get("base_departure_date_time")) or dep
+            arr = parse_navitia_dt(last.get("arrival_date_time"))
+            base_arr = parse_navitia_dt(last.get("base_arrival_date_time")) or arr
+            msgs, status = [], jn.get("status") or ""
+            for link in jn.get("links") or []:
+                d = disruptions.get(link.get("id"))
+                if d and link.get("type") == "disruption":
+                    status = (d.get("severity") or {}).get("effect") or status
+                    msgs += [strip_html(m.get("text") or "") for m in d.get("messages") or []]
+            out.append(
+                {
+                    "depart": dep,
+                    "depart_prevu": base_dep,
+                    "arrivee": arr,
+                    "arrivee_prevue": base_arr,
+                    "retard": _minutes(base_dep, dep),
+                    "retard_arrivee": _minutes(base_arr, arr),
+                    "duree": int(jn.get("duration") or 0) // 60,
+                    "correspondances": max(len(pt) - 1, 0),
+                    "numero": _train_number(info),
+                    "voie": "",
+                    "uic": uic,
+                    "mode": str(info.get("commercial_mode") or ""),
+                    "direction": str(info.get("direction") or ""),
+                    "statut": _status_fr(status),
+                    "messages": [m for m in dict.fromkeys(msgs) if m],
+                }
+            )
+        return out
+
+    async def departures(self, stop_id: str, count: int) -> list[dict[str, Any]]:
+        data = await self._get(
+            f"{SNCF_BASE}/stop_areas/{stop_id}/departures",
+            {"count": str(count), "data_freshness": "realtime"},
+            auth=self._auth,
+        )
+        out = []
+        for d in data.get("departures") or []:
+            sdt = d.get("stop_date_time") or {}
+            info = d.get("display_informations") or {}
+            dep = parse_navitia_dt(sdt.get("departure_date_time"))
+            base = parse_navitia_dt(sdt.get("base_departure_date_time")) or dep
+            out.append(
+                {
+                    "depart": dep,
+                    "depart_prevu": base,
+                    "retard": _minutes(base, dep),
+                    "numero": _train_number(info),
+                    "voie": "",
+                    "uic": _uic(d.get("stop_point")),
+                    "mode": str(info.get("commercial_mode") or ""),
+                    "ligne": str(info.get("code") or info.get("label") or ""),
+                    "destination": str(info.get("direction") or "").split(" (")[0],
+                    "statut": _status_fr(str(sdt.get("data_freshness") or "")),
+                }
+            )
+        return out
+
+
+def _uic(stop: dict[str, Any] | None) -> str:
+    """Code UIC à 8 chiffres d'un stop_point Navitia (codes[type=UIC])."""
+    for code in (stop or {}).get("codes") or []:
+        if code.get("type") == "UIC":
+            return str(code.get("value") or "")[-8:]
+    return ""
+
+
+def _train_number(info: dict[str, Any]) -> str:
+    """Numéro de train : trip_short_name, sinon headsign s'il est numérique."""
+    num = str(info.get("trip_short_name") or "").strip()
+    head = str(info.get("headsign") or "").strip()
+    return num or (head if head.isdigit() else "")
+
+
+def _minutes(base: str | None, real: str | None) -> int:
+    if not base or not real:
+        return 0
+    try:
+        return round((datetime.fromisoformat(real) - datetime.fromisoformat(base)).total_seconds() / 60)
+    except ValueError:
+        return 0
+
+
+_STATUS = {
+    "NO_SERVICE": "supprimé",
+    "REDUCED_SERVICE": "service réduit",
+    "SIGNIFICANT_DELAYS": "retardé",
+    "DETOUR": "détourné",
+    "ADDITIONAL_SERVICE": "train supplémentaire",
+    "MODIFIED_SERVICE": "modifié",
+    "OTHER_EFFECT": "information",
+    "UNKNOWN_EFFECT": "information",
+    "STOP_MOVED": "arrêt déplacé",
+    "realtime": "temps réel",
+    "base_schedule": "théorique",
+}
+
+
+def _status_fr(value: str) -> str:
+    return _STATUS.get(value, "à l'heure" if not value else value.lower())
+
+
+SIRI_ET_URL = "https://proxy.transport.data.gouv.fr/resource/sncf-siri-lite-estimated-timetable"
+_SIRI = "{http://www.siri.org.uk/siri}"
+
+
+async def fetch_siri_et(session: aiohttp.ClientSession) -> bytes:
+    """Flux SNCF temps réel (TGV, IC, TER, 60 prochaines minutes, ~12 Mo, sans clé)."""
+    try:
+        async with session.get(SIRI_ET_URL, timeout=aiohttp.ClientTimeout(total=120)) as resp:
+            if resp.status == 429:
+                raise RateLimitError("HTTP 429")
+            if resp.status >= 400:
+                raise ApiError(f"HTTP {resp.status}")
+            return await resp.read()
+    except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+        raise ApiError(str(err) or type(err).__name__) from err
+
+
+def parse_siri_platforms(raw: bytes) -> dict[str, str]:
+    """Voies annoncées : {"<numéro de train>|<UIC>": voie}. À lancer hors de la boucle (CPU)."""
+    import io
+    import xml.etree.ElementTree as ET
+
+    out: dict[str, str] = {}
+    numbers: list[str] = []
+    for event, el in ET.iterparse(io.BytesIO(raw), events=("start", "end")):
+        tag = el.tag
+        if event == "start":
+            if tag == f"{_SIRI}EstimatedVehicleJourney":
+                numbers = []
+            continue
+        if tag == f"{_SIRI}TrainNumberRef" and el.text:
+            numbers.append(el.text.strip())
+        elif tag == f"{_SIRI}EstimatedCall":
+            voie = _clean_platform(
+                el.findtext(f"{_SIRI}DeparturePlatformName") or el.findtext(f"{_SIRI}ArrivalPlatformName") or ""
+            )
+            uic = (el.findtext(f"{_SIRI}StopPointRef") or "").rsplit(":", 1)[-1][-8:]
+            if voie and uic:
+                for num in numbers:
+                    out[f"{num}|{uic}"] = voie
+            el.clear()
+        elif tag == f"{_SIRI}EstimatedVehicleJourney":
+            el.clear()
+    return out
