@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+**Correctif : la recherche SNCF ne trouvait plus rien.**
+
+- Les gares SNCF ont des identifiants de formes variées (`stop_area:SNC:FR::LMU:…`, pas seulement `stop_area:SNCF:…`). Le filtre de la 1.1.1 les écartait, d'où « gare introuvable » pour les trajets et seulement des arrêts IDFM pour les gares. Tous les arrêts de la couverture SNCF sont de nouveau proposés, avec leur identifiant d'origine.
+
 ## 1.3.0
 
 **Ajout par type, en une fois.**
