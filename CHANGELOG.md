@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.1.0
 
 Les six cartes de tableau de bord, servies automatiquement par l'intégration (aucune ressource à ajouter).
 
