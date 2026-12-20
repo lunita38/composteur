@@ -240,14 +240,19 @@ class SncfClient(_Client):
         self._auth = aiohttp.BasicAuth(key, "")
 
     async def search(self, query: str) -> list[tuple[str, str]]:
+        """Gares SNCF. La couverture « sncf » contient aussi les arrêts IDFM
+        (stop_area:IDFM:…), qui n'ont ni code UIC ni départs grandes lignes :
+        on ne garde que les gares SNCF tant qu'il y en a."""
         data = await self._get(
             f"{SNCF_BASE}/places", [("q", query), ("type[]", "stop_area"), ("count", "20")], auth=self._auth
         )
-        return [
+        trouves = [
             (str(p["id"]), str(p.get("name") or p["id"]))
             for p in data.get("places") or []
             if str(p.get("id", "")).startswith("stop_area:")
         ]
+        sncf = [(i, n) for i, n in trouves if ":SNCF:" in i]
+        return sncf or trouves
 
     async def journeys(self, from_id: str, to_id: str, when: datetime, count: int) -> list[dict[str, Any]]:
         """Trains directs ou avec correspondance à partir de « when »."""

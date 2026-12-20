@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- Recherche de gare SNCF : les arrêts IDFM ne sont plus proposés. La couverture « sncf » de Navitia les renvoie aussi, mais ils n'ont ni départs grandes lignes ni code UIC, donc ni infos Gares & Connexions.
+- Une gare qui ne peut pas être résolue affiche maintenant la raison, au lieu de laisser toute la source sans données.
+
 ## 1.1.0
 
 Les six cartes de tableau de bord, servies automatiquement par l'intégration (aucune ressource à ajouter).
