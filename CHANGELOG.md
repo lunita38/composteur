@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- L'icône et le bandeau sont maintenant livrés dans l'intégration (`brand/`), donc Home Assistant et le marketplace les affichent sans passer par le dépôt `home-assistant/brands` (Home Assistant 2026.3 ou plus récent).
+
 ## 1.1.1
 
 - Recherche de gare SNCF : les arrêts IDFM ne sont plus proposés. La couverture « sncf » de Navitia les renvoie aussi, mais ils n'ont ni départs grandes lignes ni code UIC, donc ni infos Gares & Connexions.
