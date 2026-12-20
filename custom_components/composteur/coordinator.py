@@ -18,10 +18,13 @@ from .api import (
     ApiError,
     AuthError,
     GaresConnexionsClient,
+    IdfmLignesClient,
     PrimClient,
     RateLimitError,
     SncfClient,
     fetch_siri_et,
+    line_code,
+    parse_ascenseurs,
     parse_line_disruptions,
     parse_siri_platforms,
 )
@@ -45,6 +48,7 @@ from .const import (
     DOMAIN,
     SRC_GARES_INFOS,
     SRC_IDFM_DEPARTS,
+    SRC_IDFM_ASCENSEURS,
     SRC_IDFM_TRAFIC,
     SRC_SNCF,
     SRC_SNCF_VOIES,
@@ -186,9 +190,13 @@ class IdfmDepartsCoordinator(ComposteurCoordinator):
     source = SRC_IDFM_DEPARTS
     subentry_types = (SUB_GARE_IDFM, SUB_GARE)
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: PrimClient) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: PrimClient, lignes: IdfmLignesClient | None = None
+    ) -> None:
         super().__init__(hass, entry, minutes)
         self.client = client
+        self._lignes = lignes
+        self._apparences: dict[str, dict[str, str]] = {}  # code de ligne → numéro public et couleurs
 
     def target(self, sub: ConfigSubentry) -> str | None:
         if sub.subentry_type == SUB_GARE:
@@ -204,11 +212,68 @@ class IdfmDepartsCoordinator(ComposteurCoordinator):
                 raise
             except ApiError as err:
                 out[sub.subentry_id] = err
+        await self._habiller(out)
         return out
+
+    async def _habiller(self, out: dict[str, Any]) -> None:
+        """Ajoute à chaque départ le numéro public de la ligne et ses couleurs (référentiel ouvert d'IDFM).
+
+        Un seul appel pour les lignes encore inconnues, puis tout vient de la mémoire : le référentiel
+        change rarement. En cas d'échec les départs restent affichés, sans couleur.
+        """
+        departs = [d for v in out.values() if isinstance(v, list) for d in v]
+        codes = {line_code(d.get("ligne_id") or "") for d in departs}
+        inconnus = sorted(codes - set(self._apparences) - {""})
+        if inconnus and self._lignes is not None:
+            try:
+                self._apparences.update(await self._lignes.apparences(inconnus))
+            except ApiError as err:
+                _LOGGER.debug("Référentiel des lignes indisponible : %s", err)
+        for d in departs:
+            if a := self._apparences.get(line_code(d.get("ligne_id") or "")):
+                d["ligne"] = a["ligne"]
+                d["couleur"] = a["couleur"]
+                d["couleur_texte"] = a["couleur_texte"]
 
 
 class IdfmTraficCoordinator(ComposteurCoordinator):
     source = SRC_IDFM_TRAFIC
+    subentry_types = (SUB_LIGNE_IDFM,)
+
+    def target(self, sub: ConfigSubentry) -> str | None:
+        return sub.data.get(CONF_LINE_ID) if sub.subentry_type == SUB_LIGNE_IDFM else None
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: PrimClient, lignes: IdfmLignesClient | None = None
+    ) -> None:
+        super().__init__(hass, entry, minutes)
+        self.client = client
+        self._lignes = lignes
+        self._apparences: dict[str, dict[str, str]] = {}  # code de ligne → numéro public, couleurs, réseau, type
+
+    async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
+        bulk = await self.client.disruptions_bulk()  # un seul appel pour toutes les lignes
+        now = dt_util.now().replace(tzinfo=None)
+        out = {s.subentry_id: parse_line_disruptions(bulk, s.data[CONF_LINE_ID], now) for s in subs}
+        codes = {line_code(s.data[CONF_LINE_ID]) for s in subs} - set(self._apparences) - {""}
+        if codes and self._lignes is not None:
+            try:
+                self._apparences.update(await self._lignes.apparences(sorted(codes)))
+            except ApiError as err:
+                _LOGGER.debug("Référentiel des lignes indisponible : %s", err)
+        for s in subs:
+            if a := self._apparences.get(line_code(s.data[CONF_LINE_ID])):
+                d = out[s.subentry_id]
+                d["code"] = d.get("code") or a["ligne"]
+                d["couleur"], d["couleur_texte"] = a["couleur"], a["couleur_texte"]
+                d["reseau"], d["type_ligne"] = a["reseau"], a["type"]
+        return out
+
+
+class IdfmAscenseursCoordinator(ComposteurCoordinator):
+    """Pannes d'ascenseur : elles ne figurent que dans les messages de chaque ligne (un appel par ligne suivie)."""
+
+    source = SRC_IDFM_ASCENSEURS
     subentry_types = (SUB_LIGNE_IDFM,)
 
     def target(self, sub: ConfigSubentry) -> str | None:
@@ -219,9 +284,16 @@ class IdfmTraficCoordinator(ComposteurCoordinator):
         self.client = client
 
     async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
-        bulk = await self.client.disruptions_bulk()  # un seul appel pour toutes les lignes
+        out: dict[str, Any] = {}
         now = dt_util.now().replace(tzinfo=None)
-        return {s.subentry_id: parse_line_disruptions(bulk, s.data[CONF_LINE_ID], now) for s in subs}
+        for sub in subs:
+            try:
+                out[sub.subentry_id] = parse_ascenseurs(await self.client.line_reports(sub.data[CONF_LINE_ID]), now)
+            except AuthError:
+                raise
+            except ApiError as err:
+                out[sub.subentry_id] = err
+        return out
 
 
 class SncfCoordinator(ComposteurCoordinator):
@@ -269,7 +341,28 @@ class SncfCoordinator(ComposteurCoordinator):
         trains = await self.client.journeys(
             sub.data[CONF_FROM], sub.data[CONF_TO], when, int(sub.data.get(CONF_COUNT, 10))
         )
-        return [t for t in trains if t["depart"] and t["depart"] <= limit.isoformat()]
+        courants = [t for t in trains if t["depart"] and t["depart"] <= limit.isoformat()]
+        return self._avec_passes(sub, courants, now)
+
+    def _avec_passes(self, sub: ConfigSubentry, courants: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+        """Garde les trains déjà partis (en route, ou arrivés depuis moins de 6 h) : l'API ne les renvoie plus.
+
+        Ils servent à montrer « en route » et « déjà arrivés » ; ils vivent dans la mémoire de l'intégration,
+        l'enregistreur de Home Assistant ne garde pas les listes de trains.
+        """
+        vus = {(t["depart_prevu"], t.get("numero")) for t in courants}
+        avant = ((self.data or {}).get(sub.subentry_id) or {}).get("donnees") or []
+        garde_depuis = (now - timedelta(hours=6)).isoformat()
+        passes = [
+            t
+            for t in avant
+            if isinstance(t, dict)
+            and t.get("depart")
+            and t["depart"] < now.isoformat()
+            and (t.get("arrivee") or t["depart"]) >= garde_depuis
+            and (t.get("depart_prevu"), t.get("numero")) not in vus
+        ]
+        return sorted(passes + courants, key=lambda t: t["depart"])
 
 
 class GaresInfosCoordinator(ComposteurCoordinator):

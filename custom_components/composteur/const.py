@@ -16,6 +16,7 @@ CONF_SNCF_KEY = "sncf_key"
 # Options
 CONF_IDFM_DEPARTS_INTERVAL = "idfm_departs_interval"
 CONF_IDFM_TRAFIC_INTERVAL = "idfm_trafic_interval"
+CONF_IDFM_ASCENSEURS_INTERVAL = "idfm_ascenseurs_interval"
 CONF_SNCF_INTERVAL = "sncf_interval"
 CONF_NIGHT_PAUSE = "night_pause"
 CONF_NIGHT_START = "night_start"
@@ -24,6 +25,7 @@ CONF_GARES_INFOS_INTERVAL = "gares_infos_interval"
 
 DEFAULT_IDFM_DEPARTS_INTERVAL = 5  # minutes : reste sous le quota PRIM par défaut (1000/j) avec 3-4 gares et la pause de nuit
 DEFAULT_IDFM_TRAFIC_INTERVAL = 5  # minutes
+DEFAULT_IDFM_ASCENSEURS_INTERVAL = 60  # minutes : un appel par ligne suivie, les pannes changent lentement
 DEFAULT_SNCF_INTERVAL = 5  # minutes
 DEFAULT_GARES_INFOS_INTERVAL = 120  # minutes : infos Gares & Connexions, surtout statiques (sans clé, sans quota)
 DEFAULT_NIGHT_START = "01:00:00"
@@ -56,6 +58,7 @@ CONF_COUNT = "count"
 # Sources (une par coordinateur, un bouton « Actualiser » chacune)
 SRC_IDFM_DEPARTS = "idfm_departs"
 SRC_IDFM_TRAFIC = "idfm_trafic"
+SRC_IDFM_ASCENSEURS = "idfm_ascenseurs"
 SRC_SNCF = "sncf"
 SRC_SNCF_VOIES = "sncf_voies"
 SRC_GARES_INFOS = "gares_infos"

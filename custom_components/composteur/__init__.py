@@ -13,17 +13,19 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from .api import GaresConnexionsClient, PrimClient, SncfClient
+from .api import GaresConnexionsClient, IdfmLignesClient, PrimClient, SncfClient
 from .const import (
     CARDS_URL,
     CONF_GARES_INFOS_INTERVAL,
     CONF_IDFM_DEPARTS_INTERVAL,
+    CONF_IDFM_ASCENSEURS_INTERVAL,
     CONF_IDFM_TRAFIC_INTERVAL,
     CONF_PRIM_KEY,
     CONF_SNCF_INTERVAL,
     CONF_SNCF_KEY,
     DEFAULT_GARES_INFOS_INTERVAL,
     DEFAULT_IDFM_DEPARTS_INTERVAL,
+    DEFAULT_IDFM_ASCENSEURS_INTERVAL,
     DEFAULT_IDFM_TRAFIC_INTERVAL,
     DEFAULT_SNCF_INTERVAL,
     DOMAIN,
@@ -34,6 +36,7 @@ from .coordinator import (
     ComposteurCoordinator,
     GaresInfosCoordinator,
     IdfmDepartsCoordinator,
+    IdfmAscenseursCoordinator,
     IdfmTraficCoordinator,
     SncfCoordinator,
     SncfVoiesCoordinator,
@@ -80,10 +83,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -
     if prim := prim_key:
         client = PrimClient(session, prim)
         coords["idfm_departs"] = IdfmDepartsCoordinator(
-            hass, entry, int(opts.get(CONF_IDFM_DEPARTS_INTERVAL, DEFAULT_IDFM_DEPARTS_INTERVAL)), client
+            hass,
+            entry,
+            int(opts.get(CONF_IDFM_DEPARTS_INTERVAL, DEFAULT_IDFM_DEPARTS_INTERVAL)),
+            client,
+            IdfmLignesClient(session),
         )
         coords["idfm_trafic"] = IdfmTraficCoordinator(
-            hass, entry, int(opts.get(CONF_IDFM_TRAFIC_INTERVAL, DEFAULT_IDFM_TRAFIC_INTERVAL)), client
+            hass,
+            entry,
+            int(opts.get(CONF_IDFM_TRAFIC_INTERVAL, DEFAULT_IDFM_TRAFIC_INTERVAL)),
+            client,
+            IdfmLignesClient(session),
+        )
+        coords["idfm_ascenseurs"] = IdfmAscenseursCoordinator(
+            hass, entry, int(opts.get(CONF_IDFM_ASCENSEURS_INTERVAL, DEFAULT_IDFM_ASCENSEURS_INTERVAL)), client
         )
     if sncf := sncf_key:
         sncf_client = SncfClient(session, sncf)

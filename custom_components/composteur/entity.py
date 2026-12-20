@@ -24,6 +24,7 @@ MODELES = {
 SOURCES = {
     "idfm_departs": "IDFM départs",
     "idfm_trafic": "IDFM info trafic",
+    "idfm_ascenseurs": "IDFM ascenseurs",
     "sncf": "SNCF",
     "sncf_voies": "SNCF voies",
     "gares_infos": "Gares & Connexions",

@@ -52,6 +52,10 @@ Les cartes sont servies par l'intégration : rien à ajouter dans les ressources
 | --- | --- |
 | `composteur-departs-card` | Départs en gare, panneau sombre dans les deux thèmes, onglets si plusieurs gares |
 | `composteur-trajet-card` | Trajets SNCF : départ, arrivée, retard, voie, correspondances |
+| `composteur-tableau-card` | Le tableau complet des départs d'une gare : IDFM et grandes lignes, voie, retards, détail des perturbations |
+| `composteur-trains-card` | Trains d'un trajet : en route, déjà arrivés, prochains départs |
+| `composteur-travaux-card` | Travaux et déviations de tes lignes |
+| `composteur-ascenseurs-card` | Ascenseurs en panne par gare (`vue: anciennete` : leur ancienneté) |
 | `composteur-trafic-card` | Info trafic par ligne, perturbations en cours et à venir |
 | `composteur-gare-card` | Infos Gares & Connexions d'une gare |
 | `composteur-sources-card` | Une tuile par source, appui = actualiser |

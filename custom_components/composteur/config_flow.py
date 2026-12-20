@@ -45,6 +45,7 @@ from .const import (
     CONF_GARES_INFOS_INTERVAL,
     CONF_IDFM_DEPARTS_INTERVAL,
     CONF_IDFM_ID,
+    CONF_IDFM_ASCENSEURS_INTERVAL,
     CONF_IDFM_TRAFIC_INTERVAL,
     CONF_LAT,
     CONF_LINE_ID,
@@ -63,6 +64,7 @@ from .const import (
     CONF_TO_NAME,
     DEFAULT_GARES_INFOS_INTERVAL,
     DEFAULT_IDFM_DEPARTS_INTERVAL,
+    DEFAULT_IDFM_ASCENSEURS_INTERVAL,
     DEFAULT_IDFM_TRAFIC_INTERVAL,
     DEFAULT_NIGHT_END,
     DEFAULT_NIGHT_START,
@@ -187,6 +189,7 @@ class ComposteurOptionsFlow(OptionsFlow):
             {
                 vol.Required(CONF_IDFM_DEPARTS_INTERVAL, default=DEFAULT_IDFM_DEPARTS_INTERVAL): _minutes(3),
                 vol.Required(CONF_IDFM_TRAFIC_INTERVAL, default=DEFAULT_IDFM_TRAFIC_INTERVAL): _minutes(5),
+                vol.Required(CONF_IDFM_ASCENSEURS_INTERVAL, default=DEFAULT_IDFM_ASCENSEURS_INTERVAL): _minutes(30),
                 vol.Required(CONF_SNCF_INTERVAL, default=DEFAULT_SNCF_INTERVAL): _minutes(5),
                 vol.Required(CONF_GARES_INFOS_INTERVAL, default=DEFAULT_GARES_INFOS_INTERVAL): _minutes_longues(),
                 vol.Required(CONF_NIGHT_PAUSE, default=True): BooleanSelector(),

@@ -1,7 +1,7 @@
 """Tests de Composteur : formulaires, capteurs, voies, mémoire en cas de 429."""
 
 import contextlib
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -105,6 +105,16 @@ def _mocks(now_utc, now_paris, siri=SIRI):
     return (
         patch.object(api.PrimClient, "stop_monitoring", AsyncMock(return_value=api.parse_stop_monitoring(samples.stop_monitoring(now_utc)))),
         patch.object(api.PrimClient, "disruptions_bulk", AsyncMock(return_value=samples.disruptions_bulk(now_paris))),
+        patch.object(api.PrimClient, "line_reports", AsyncMock(return_value=samples.line_reports(now_paris))),
+        patch.object(
+            api.IdfmLignesClient,
+            "apparences",
+            AsyncMock(
+                return_value={
+                    "C01384": {"ligne": "14", "couleur": "#62259d", "couleur_texte": "#ffffff", "reseau": "RATP", "type": "Métro"}
+                }
+            ),
+        ),
         patch.object(api.SncfClient, "_get", AsyncMock(side_effect=lambda url, *a, **k: samples.sncf_journeys(now_paris) if "journeys" in url else samples.sncf_departures(now_paris))),
         patch("custom_components.composteur.coordinator.fetch_siri_et", AsyncMock(return_value=siri)),
         patch.object(api.SncfClient, "stop_area_coord", AsyncMock(return_value=(2.3200, 48.8400))),
@@ -141,9 +151,16 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
         assert trafic.state == "Perturbé"
         assert trafic.attributes["en_cours"] == 1 and trafic.attributes["a_venir"] == 1
         assert trafic.attributes["ascenseurs_en_panne"] == 1
+        assert trafic.attributes["couleur"] == "#62259d" and trafic.attributes["type_ligne"] == "Métro"
+
+        pannes = next(s for s in states.values() if "pannes" in s.attributes)
+        assert pannes.state == "1"
+        assert pannes.attributes["pannes"][0]["station"] == "Pont Cardinet"
+        assert pannes.attributes["pannes"][0]["emplacement"] == "Quai E"
 
         gare = next(s for s in states.values() if s.attributes.get("stop_id") == "STIF:StopArea:SP:71139:")
         assert len(gare.attributes["departs"]) == 3
+        assert gare.attributes["departs"][0]["couleur"] == "#62259d"  # couleur de la ligne, du référentiel ouvert
         assert er.async_get(hass).async_get(gare.entity_id).unique_id.endswith("_prochain_depart_idfm")
 
         trajet = next(s for s in states.values() if "trains" in s.attributes)
@@ -170,9 +187,9 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
         assert infos.attributes["proprete"]["taux"] == 94.8
 
         buttons = [s for s in states if s.startswith("button.")]
-        assert len(buttons) == 5  # une par source : IDFM départs, IDFM trafic, SNCF, SNCF voies, Gares & Connexions
+        assert len(buttons) == 6  # une par source : IDFM départs, trafic, ascenseurs, SNCF, SNCF voies, Gares & Connexions
         diag = [s for s in states.values() if s.attributes.get("refus_429") is not None]
-        assert len(diag) == 5
+        assert len(diag) == 6
 
     # 429 : la dernière réponse reste, marquée « mémorisée »
     with patch.object(api.PrimClient, "disruptions_bulk", AsyncMock(side_effect=api.RateLimitError("HTTP 429"))):
@@ -497,3 +514,67 @@ def test_departs_sncf_avec_les_details():
     assert dep["reseau"] == "SNCF Voyageurs" and dep["perturbation"] is True
     assert [p["id"] for p in dep["perturbations"]] == ["d1"]  # la perturbation passée est écartée
     assert dep["perturbations"][0]["messages"] == ["Retard de 20 min"]
+
+
+def test_parse_apparences():
+    rows = [
+        {"id_line": "C01122", "shortname_line": "91", "colourweb_hexa": "dc9600", "textcolourweb_hexa": "000000"},
+        {"id_line": "C01384", "shortname_line": "14", "colourweb_hexa": "", "textcolourweb_hexa": None},
+        {"id_line": "", "shortname_line": "x"},
+    ]
+    assert api.parse_apparences(rows) == {
+        "C01122": {"ligne": "91", "couleur": "#dc9600", "couleur_texte": "#000000", "reseau": "", "type": ""},
+        "C01384": {"ligne": "14", "couleur": "", "couleur_texte": "", "reseau": "", "type": ""},
+    }
+
+
+def test_trains_partis_gardes_six_heures():
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from custom_components.composteur.coordinator import SncfCoordinator
+
+    def train(dep, arr, num):
+        return {"depart": dep, "depart_prevu": dep, "arrivee": arr, "numero": num}
+
+    ancien = [
+        train("2026-12-20T09:00:00", "2026-12-20T10:00:00", "a"),  # arrivé il y a plus de 6 h : oublié
+        train("2026-12-20T14:00:00", "2026-12-20T15:00:00", "b"),  # arrivé : gardé
+        train("2026-12-20T15:30:00", "2026-12-20T16:30:00", "c"),  # en route : gardé
+        train("2026-12-20T16:05:00", "2026-12-20T17:00:00", "d"),  # revient dans la réponse : une seule fois
+    ]
+    courants = [train("2026-12-20T16:05:00", "2026-12-20T17:05:00", "d"), train("2026-12-20T17:00:00", "2026-12-20T18:00:00", "e")]
+    me = SimpleNamespace(data={"sid": {"donnees": ancien}})
+    out = SncfCoordinator._avec_passes(me, SimpleNamespace(subentry_id="sid"), courants, datetime(2026, 12, 20, 16, 10))
+    assert [t["numero"] for t in out] == ["b", "c", "d", "e"]
+    assert out[2]["arrivee"] == "2026-12-20T17:05:00"  # la réponse fraîche l'emporte
+
+
+def test_parse_ascenseurs():
+    now = datetime(2026, 12, 20, 12, 0, 0)
+
+    def d(texte, debut, fin="20271009T000000", tags=("Ascenseur",), nom="", ref="GARES_CONNEXIONS_elevator_1"):
+        return {
+            "tags": list(tags),
+            "reference": ref,
+            "application_periods": [{"begin": debut, "end": fin}],
+            "messages": [{"text": texte, "channel": {"types": ["web"]}}],
+            "impacted_objects": [{"pt_object": {"id": "stop_area:IDFM:1", "name": nom}}] if nom else [],
+        }
+
+    data = {
+        "disruptions": [
+            d("GARE DE LYON Panne de l'ascenseur situé Salle d'accès <> Quai N, direction Grandes Lignes", "20261001T080000"),
+            d("GARE DE LYON Panne de l'ascenseur situé Salle d'accès <> Quai N, direction Grandes Lignes", "20261001T080000"),  # doublon
+            d("Pont Cardinet Panne de l'ascenseur situé Quai E, jusqu'au 2026-12-01", "20261001T080000"),  # date dépassée
+            d("X Panne de l'ascenseur situé Quai A", "20250101T080000", fin="20251231T000000"),  # période finie
+            d("Travaux", "20261001T080000", tags=("Travaux",)),  # pas un ascenseur
+            d("Y Panne de l'ascenseur situé Hall", "20261101T080000", nom="Saint-Ouen (Saint-Ouen)", ref="RATP_elevator_2"),
+        ]
+    }
+    out = api.parse_ascenseurs(data, now)
+    assert [(p["station"], p["emplacement"], p["direction"], p["source"]) for p in out] == [
+        ("Gare De Lyon", "Salle d'accès ↔ Quai N", "Grandes Lignes", "Gares & Connexions"),
+        ("Saint-Ouen", "Hall", "", "RATP"),
+    ]
+    assert out[0]["debut"] == "2026-10-01T08:00:00"
