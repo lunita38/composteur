@@ -2,9 +2,9 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.0.0
+## Dernière version : 1.1.0
 
-Première version : départs IDFM, info trafic IDFM, trajets et gares SNCF, voie des trains, infos Gares & Connexions, mémoire en cas de refus 429, un bouton « Actualiser » par source. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+Les six cartes de tableau de bord arrivent : départs, trajet, info trafic, infos gare, sources et accueil. Elles sont servies par l'intégration, donc il n'y a aucune ressource à ajouter, et chacune a son éditeur en français. Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 
@@ -36,6 +36,19 @@ L'API SNCF ne donne pas la voie. Composteur la prend dans le [flux SNCF temps r�
 ## Infos gare (Gares & Connexions)
 
 Pour chaque gare SNCF ajoutée, un capteur « Infos gare » rassemble des données ouvertes Gares & Connexions (sans clé) : état des ascenseurs et escaliers mécaniques, horaires d'ouverture, guichets et points de vente (avec les moyens de paiement acceptés), services en gare, équipements d'accessibilité et taux de propreté. Son état est le nombre d'ascenseurs ou escaliers en panne (0 = tout va bien).
+
+## Les cartes
+
+Les cartes sont servies par l'intégration : rien à ajouter dans les ressources du tableau de bord. Elles apparaissent dans « Ajouter une carte », avec un aperçu et un éditeur en français.
+
+| Carte | À quoi elle sert |
+| --- | --- |
+| `composteur-departs-card` | Départs en gare, panneau sombre dans les deux thèmes, onglets si plusieurs gares |
+| `composteur-trajet-card` | Trajets SNCF : départ, arrivée, retard, voie, correspondances |
+| `composteur-trafic-card` | Info trafic par ligne, perturbations en cours et à venir |
+| `composteur-gare-card` | Infos Gares & Connexions d'une gare SNCF |
+| `composteur-sources-card` | Une tuile par source, appui = actualiser |
+| `composteur-accueil-card` | Tuiles de navigation vers les vues |
 
 ## Options
 
