@@ -2,9 +2,9 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.4.0
+## Dernière version : 1.4.1
 
-**Tes quatre vues de tableau de bord deviennent des cartes Composteur**, identiques à celles d'avant, avec la voie en plus : tableau des départs, trains d'un trajet, travaux et déviations, ascenseurs. L'intégration garde pour cela tous les détails des API (couleurs de lignes, perturbations, trains déjà partis) et lit les pannes d'ascenseur. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+**Les trains grandes lignes manquants à Montparnasse réapparaissent.** Le capteur SNCF d'une gare était rempli par le métro (35 départs, presque tous RATP) et coupait les TGV et trains Rémi. Le métro, le tram et le bus sont désormais écartés du capteur SNCF (ils restent dans les départs IDFM), 300 départs sont demandés à l'API et 80 sont gardés dans le capteur. Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 
