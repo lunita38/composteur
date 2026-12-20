@@ -1,5 +1,17 @@
 # Changelog
 
+## Non publié
+
+Les six cartes de tableau de bord, servies automatiquement par l'intégration (aucune ressource à ajouter).
+
+- `composteur-departs-card` : départs en gare, panneau sombre en thème clair comme en thème sombre, onglets quand il y a plusieurs gares, pastille « IMMINENT » qui ne déborde plus.
+- `composteur-trajet-card` : trajets SNCF, retards, voie, correspondances, trains supprimés barrés.
+- `composteur-trafic-card` : info trafic par ligne, encarts repliables, perturbations en cours et à venir.
+- `composteur-gare-card` : infos Gares & Connexions (ascenseurs en panne en premier, horaires, guichets, services, accessibilité, propreté).
+- `composteur-sources-card` : une tuile par source, appui = actualisation.
+- `composteur-accueil-card` : tuiles de navigation vers les vues.
+- Chaque carte a son éditeur graphique en français, avec aperçu dans la liste des cartes.
+
 ## 1.0.0
 
 Première version de Composteur.

@@ -37,6 +37,19 @@ L'API SNCF ne donne pas la voie. Composteur la prend dans le [flux SNCF temps r�
 
 Pour chaque gare SNCF ajoutée, un capteur « Infos gare » rassemble des données ouvertes Gares & Connexions (sans clé) : état des ascenseurs et escaliers mécaniques, horaires d'ouverture, guichets et points de vente (avec les moyens de paiement acceptés), services en gare, équipements d'accessibilité et taux de propreté. Son état est le nombre d'ascenseurs ou escaliers en panne (0 = tout va bien).
 
+## Les cartes
+
+Les cartes sont servies par l'intégration : rien à ajouter dans les ressources du tableau de bord. Elles apparaissent dans « Ajouter une carte », avec un aperçu et un éditeur en français.
+
+| Carte | À quoi elle sert |
+| --- | --- |
+| `composteur-departs-card` | Départs en gare, panneau sombre dans les deux thèmes, onglets si plusieurs gares |
+| `composteur-trajet-card` | Trajets SNCF : départ, arrivée, retard, voie, correspondances |
+| `composteur-trafic-card` | Info trafic par ligne, perturbations en cours et à venir |
+| `composteur-gare-card` | Infos Gares & Connexions d'une gare SNCF |
+| `composteur-sources-card` | Une tuile par source, appui = actualiser |
+| `composteur-accueil-card` | Tuiles de navigation vers les vues |
+
 ## Options
 
 Intervalles d'actualisation par source et pause de nuit (par défaut de 1 h à 5 h) pour ménager les quotas des API. Un appui sur un bouton « Actualiser » passe outre la pause.
