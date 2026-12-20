@@ -618,12 +618,14 @@ class SncfClient(_Client):
             {"count": str(max(count, SNCF_MIN_COUNT)), "data_freshness": "realtime"},
             auth=self._auth,
         )
-        return parse_departures(data)
+        # Métro, tram et bus sont déjà dans les départs IDFM : ils ne doivent pas remplir la fenêtre.
+        return [d for d in parse_departures(data) if not _MODE_URBAIN.search(str(d.get("mode") or ""))]
 
 
 # Les départs d'une gare mélangent métro, RER, Transilien et grandes lignes : avec peu de départs,
 # les grandes lignes sont noyées. On en demande toujours au moins autant que l'ancien capteur REST.
-SNCF_MIN_COUNT = 40
+SNCF_MIN_COUNT = 300
+_MODE_URBAIN = re.compile(r"m[ée]tro|tram|bus|navette|funic|c[âa]ble", re.I)
 
 _EFFETS_REELS = {
     "NO_SERVICE", "REDUCED_SERVICE", "SIGNIFICANT_DELAYS", "DETOUR", "MODIFIED_SERVICE", "STOP_MOVED", "ADDITIONAL_SERVICE",

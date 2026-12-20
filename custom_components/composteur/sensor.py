@@ -28,7 +28,7 @@ from .const import (
 from .coordinator import ComposteurCoordinator
 from .entity import SOURCES, SubentryEntity, main_device, to_dt
 
-LIST_LIMIT = 40
+LIST_LIMIT = 80
 _GRACE = timedelta(seconds=30)
 
 

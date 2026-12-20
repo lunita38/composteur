@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+**Les trains grandes lignes manquants à Montparnasse réapparaissent.** Le capteur SNCF d'une gare était rempli par le métro (35 départs, presque tous RATP) et coupait les TGV et trains Rémi. Le métro, le tram et le bus sont désormais écartés du capteur SNCF (ils restent dans les départs IDFM), 300 départs sont demandés à l'API et 80 sont gardés dans le capteur.
+
 ## 1.4.0
 
 **Tes quatre vues de tableau de bord deviennent des cartes Composteur, identiques à aujourd'hui, avec la voie en plus.**
