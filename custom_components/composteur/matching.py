@@ -137,4 +137,10 @@ async def completer_sncf(candidats: list[dict[str, Any]], proches) -> list[dict[
             if v["kind"] == "sncf" and v["id"] not in deja and _proches(v, idfm) is not None:
                 deja.add(v["id"])
                 out.append(v)
+        # Paris Gare de Lyon : dans la couverture SNCF, la gare n'existe que sous son identifiant IDFM,
+        # et c'est avec lui que l'API SNCF donne ses départs (grandes lignes comprises).
+        if idfm.get("via") == "sncf" and idfm.get("raw_id") and idfm["raw_id"] not in deja:
+            if not any(s["kind"] == "sncf" and _proches(s, idfm) is not None for s in out):
+                deja.add(idfm["raw_id"])
+                out.append({**idfm, "kind": "sncf", "id": idfm["raw_id"]})
     return out

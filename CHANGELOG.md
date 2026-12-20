@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.4
+
+**Paris Gare de Lyon : la partie SNCF est enfin proposée.**
+
+- Dans la couverture de l'API SNCF, Paris Gare de Lyon n'existe que sous son identifiant IDFM (`stop_area:IDFM:73626`), mais c'est bien avec lui que l'API donne les départs, grandes lignes comprises. Quand aucune gare SNCF distincte n'est trouvée, Composteur utilise cet identifiant pour la partie SNCF de la gare.
+
 ## 1.3.3
 
 **Paris Gare de Lyon : la partie SNCF est de nouveau trouvée.**
