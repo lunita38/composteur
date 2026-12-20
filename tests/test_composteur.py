@@ -442,3 +442,21 @@ async def test_completer_sncf_par_position():
     assert gares[0]["sncf"]["id"] == "stop_area:SNC:FR::LMU:abc:"
     assert gares[0]["idfm"]["id"] == "STIF:StopArea:SP:73626:"
     assert len(gares) == 1
+
+
+async def test_completer_sncf_gare_de_lyon_sous_identifiant_idfm():
+    """Journal de Luna : dans la couverture SNCF, Gare de Lyon n'existe que comme stop_area:IDFM:73626."""
+    from custom_components.composteur.matching import completer_sncf, grouper
+
+    idfm = {
+        "kind": "idfm", "id": "STIF:StopArea:SP:73626:", "raw_id": "stop_area:IDFM:73626", "via": "sncf",
+        "name": "Gare de Lyon (Paris)", "lon": 2.3751, "lat": 48.8445,
+    }
+
+    async def proches(lon, lat):
+        return [{"kind": "sncf", "id": "stop_area:SNC:FR::LMU:9558:", "name": "Paris Austerlitz (Paris)", "lon": 2.366, "lat": 48.842}]
+
+    gares = grouper(await completer_sncf([idfm], proches))
+    assert len(gares) == 1
+    assert gares[0]["sncf"]["id"] == "stop_area:IDFM:73626"
+    assert gares[0]["idfm"]["id"] == "STIF:StopArea:SP:73626:"

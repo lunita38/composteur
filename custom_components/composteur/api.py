@@ -367,6 +367,8 @@ class SncfClient(_Client):
         )
         brut = data.get("places") or []
         cands = parse_gare_candidates(brut)
+        for c in cands:
+            c["via"] = "sncf"  # trouvé par la couverture SNCF : son identifiant y est valable aussi
         _LOGGER.warning(
             "Recherche SNCF « %s » : %d résultat(s) bruts %s, %d retenu(s)",
             query,
