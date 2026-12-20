@@ -267,12 +267,18 @@ def parse_lignes(rows: list[dict[str, Any]], mode: str, requete: str = "") -> li
     """Lignes du référentiel → [(identifiant de ligne, libellé)], triées, sans libellé en double."""
     mode_nom = "" if mode == "autre" else MODES_LIGNE[mode][0]
     items = []
+    # Le réseau (« Seine Orly »…) n'est affiché que pour distinguer deux bus de même numéro :
+    # « Bus 91 · Seine Orly » faisait croire à une autre ligne que le 91 de Paris.
+    nb: dict[str, int] = {}
+    for r in rows:
+        c = str(r.get("shortname_line") or r.get("name_line") or "").strip()
+        nb[c] = nb.get(c, 0) + 1
     for r in rows:
         court = str(r.get("shortname_line") or r.get("name_line") or "").strip()
         if not court or not r.get("id_line"):
             continue
         libelle = f"{mode_nom} {court}".strip()
-        if mode == "bus" and r.get("networkname"):
+        if mode == "bus" and r.get("networkname") and nb.get(court, 0) > 1:
             libelle += f" · {r['networkname']}"
         items.append([f"line:IDFM:{r['id_line']}", libelle, court])
     # deux lignes qui s'appellent pareil (les « TER ») : l'identifiant les distingue

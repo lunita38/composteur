@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.5
+
+**Bus : le nom du réseau n'est plus affiché quand il ne sert à rien.**
+
+- La liste des lignes proposait « Bus 91 · Seine Orly », ce qui laissait croire à une autre ligne que le 91 de Paris. Le libellé est maintenant « Bus 91 » ; le réseau n'apparaît que pour distinguer deux bus de même numéro.
+
 ## 1.3.4
 
 **Paris Gare de Lyon : la partie SNCF est enfin proposée.**

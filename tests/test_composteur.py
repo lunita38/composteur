@@ -385,10 +385,13 @@ def test_lignes_triees_et_sans_doublon():
         {"id_line": "C02866", "shortname_line": "723", "networkname": "Marne et Brie"},
         {"id_line": "C01107", "shortname_line": "72", "networkname": "La Défense - Saint Cloud"},
     ]
-    assert [lib for _, lib in api.parse_lignes(bus, "bus", "72")] == [
-        "Bus 72 · La Défense - Saint Cloud",
-        "Bus 723 · Marne et Brie",
+    assert [lib for _, lib in api.parse_lignes(bus, "bus", "72")] == ["Bus 72", "Bus 723"]
+    # Deux bus de même numéro : le réseau les distingue.
+    homonymes = [
+        {"id_line": "C1", "shortname_line": "91", "networkname": "Seine Orly"},
+        {"id_line": "C2", "shortname_line": "91", "networkname": "Autre réseau"},
     ]
+    assert [lib for _, lib in api.parse_lignes(homonymes, "bus")] == ["Bus 91 · Autre réseau", "Bus 91 · Seine Orly"]
 
 
 async def test_ajout_ligne_de_bus(hass: HomeAssistant):
@@ -397,7 +400,7 @@ async def test_ajout_ligne_de_bus(hass: HomeAssistant):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {"prim_key": "prim", "sncf_key": ""})
     entry = result["result"]
     await hass.async_block_till_done()
-    lignes = AsyncMock(return_value=[("line:IDFM:C01107", "Bus 72 · La Défense - Saint Cloud")])
+    lignes = AsyncMock(return_value=[("line:IDFM:C01107", "Bus 72")])
     with patch.object(api.IdfmLignesClient, "lignes", lignes):
         res = await hass.config_entries.subentries.async_init((entry.entry_id, "ligne_idfm"), context={"source": SOURCE_USER})
         res = await hass.config_entries.subentries.async_configure(res["flow_id"], {"mode": "bus"})
@@ -405,7 +408,7 @@ async def test_ajout_ligne_de_bus(hass: HomeAssistant):
         res = await hass.config_entries.subentries.async_configure(res["flow_id"], {"numero": "72"})
         res = await hass.config_entries.subentries.async_configure(res["flow_id"], {"choix": "line:IDFM:C01107"})
     lignes.assert_awaited_with("bus", "72")
-    assert res["type"] is FlowResultType.CREATE_ENTRY and res["title"] == "Bus 72 · La Défense - Saint Cloud"
+    assert res["type"] is FlowResultType.CREATE_ENTRY and res["title"] == "Bus 72"
     sub = next(iter(entry.subentries.values()))
     assert sub.data["line_id"] == "line:IDFM:C01107"
 
