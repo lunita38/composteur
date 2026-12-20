@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2
+
+**Diagnostic de la recherche de gares.**
+
+- La recherche de gare et de trajet écrit dans le journal de Home Assistant ce que renvoient les API SNCF et PRIM (identifiants reçus, erreurs), pour comprendre pourquoi une gare SNCF n'apparaît pas.
+
 ## 1.3.1
 
 **Correctif : la recherche SNCF ne trouvait plus rien.**

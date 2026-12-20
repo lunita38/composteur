@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from types import MappingProxyType
 from typing import Any
 
@@ -76,6 +78,8 @@ from .const import (
 PASSWORD = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 TEXT = TextSelector()
 MANUAL = "__manuel__"
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _minutes(default: int) -> NumberSelector:
@@ -221,12 +225,14 @@ class GareFlow(ConfigSubentryFlow):
         if sncf:
             try:
                 candidats += await SncfClient(session, sncf).places(query)
-            except ApiError:
+            except ApiError as err:
+                _LOGGER.warning("Recherche SNCF en échec : %s", err)
                 echecs += 1
         if prim:
             try:
                 candidats += await PrimClient(session, prim).places(query)
-            except ApiError:
+            except ApiError as err:
+                _LOGGER.warning("Recherche PRIM en échec : %s", err)
                 echecs += 1
         if not candidats and echecs:
             raise ApiError("aucune API ne répond")
