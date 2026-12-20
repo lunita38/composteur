@@ -17,6 +17,7 @@ import xml.etree.ElementTree as ET
 from .api import (
     ApiError,
     AuthError,
+    GaresConnexionsClient,
     PrimClient,
     RateLimitError,
     SncfClient,
@@ -38,6 +39,7 @@ from .const import (
     DEFAULT_NIGHT_END,
     DEFAULT_NIGHT_START,
     DOMAIN,
+    SRC_GARES_INFOS,
     SRC_IDFM_DEPARTS,
     SRC_IDFM_TRAFIC,
     SRC_SNCF,
@@ -239,6 +241,55 @@ class SncfCoordinator(ComposteurCoordinator):
             sub.data[CONF_FROM], sub.data[CONF_TO], when, int(sub.data.get(CONF_COUNT, 10))
         )
         return [t for t in trains if t["depart"] and t["depart"] <= limit.isoformat()]
+
+
+class GaresInfosCoordinator(ComposteurCoordinator):
+    """Infos Gares & Connexions (ouvert, sans clé) : ascenseurs, horaires, guichets, services, accessibilité, propreté."""
+
+    source = SRC_GARES_INFOS
+    subentry_types = (SUB_GARE_SNCF,)
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, sncf: SncfClient, gc: GaresConnexionsClient) -> None:
+        super().__init__(hass, entry, minutes)
+        self._sncf = sncf
+        self._gc = gc
+        self._resolved: dict[str, tuple[str, str, str]] = {}  # subentry_id -> (uic, gare_id, trigramme)
+
+    async def _resolve(self, sub: ConfigSubentry) -> tuple[str, str, str] | None:
+        """Résout une fois pour toutes l'UIC, l'identifiant interne et le trigramme d'une gare."""
+        if sub.subentry_id in self._resolved:
+            return self._resolved[sub.subentry_id]
+        uic = await self._sncf.stop_area_uic(sub.data[CONF_STOP_ID])
+        if not uic:
+            return None
+        found = await self._gc.resolve(uic)
+        if not found:
+            return None
+        gare_id, trigramme = found
+        self._resolved[sub.subentry_id] = (uic, gare_id, trigramme)
+        return self._resolved[sub.subentry_id]
+
+    async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for sub in subs:
+            try:
+                resolved = await self._resolve(sub)
+                if resolved is None:
+                    continue
+                uic, gare_id, trigramme = resolved
+                out[sub.subentry_id] = {
+                    "ascenseurs": await self._gc.ascenseurs(gare_id),
+                    "horaires": await self._gc.horaires(uic),
+                    "guichets": await self._gc.guichets(uic),
+                    "services": await self._gc.services(trigramme),
+                    "accessibilite": await self._gc.accessibilite(uic),
+                    "proprete": await self._gc.proprete(uic),
+                }
+            except AuthError:
+                raise
+            except ApiError as err:
+                out[sub.subentry_id] = err
+        return out
 
 
 class SncfVoiesCoordinator(DataUpdateCoordinator[dict[str, str]]):

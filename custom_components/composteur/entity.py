@@ -25,6 +25,7 @@ SOURCES = {
     "idfm_trafic": "IDFM info trafic",
     "sncf": "SNCF",
     "sncf_voies": "SNCF voies",
+    "gares_infos": "Gares & Connexions",
 }
 
 

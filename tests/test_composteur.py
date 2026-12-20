@@ -1,5 +1,6 @@
 """Tests de Composteur : formulaires, capteurs, voies, mémoire en cas de 429."""
 
+import contextlib
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -83,6 +84,14 @@ def _mocks(now_utc, now_paris, siri=SIRI):
         patch.object(api.PrimClient, "disruptions_bulk", AsyncMock(return_value=samples.disruptions_bulk(now_paris))),
         patch.object(api.SncfClient, "_get", AsyncMock(side_effect=lambda url, *a, **k: samples.sncf_journeys(now_paris) if "journeys" in url else samples.sncf_departures(now_paris))),
         patch("custom_components.composteur.coordinator.fetch_siri_et", AsyncMock(return_value=siri)),
+        patch.object(api.SncfClient, "stop_area_uic", AsyncMock(return_value="87391003")),
+        patch.object(api.GaresConnexionsClient, "resolve", AsyncMock(return_value=("gare-uuid-1", "PMP"))),
+        patch.object(api.GaresConnexionsClient, "ascenseurs", AsyncMock(return_value=[{"libelle": "Ascenseur A", "localisation": "Hall 1", "etat": "KO"}])),
+        patch.object(api.GaresConnexionsClient, "horaires", AsyncMock(return_value={"Lundi": {"normal": "05:00-01:15", "ferie": "05:00-01:15"}})),
+        patch.object(api.GaresConnexionsClient, "guichets", AsyncMock(return_value=[{"type": "Guichet", "cb": True, "especes": True, "cheque": False}])),
+        patch.object(api.GaresConnexionsClient, "services", AsyncMock(return_value=["Piano en libre service"])),
+        patch.object(api.GaresConnexionsClient, "accessibilite", AsyncMock(return_value=["Toilettes adaptées"])),
+        patch.object(api.GaresConnexionsClient, "proprete", AsyncMock(return_value={"mois": "2026-11", "taux": 94.8, "observations": 128435})),
     )
 
 
@@ -92,7 +101,9 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
     now_utc = dt_util.utcnow()
     now_paris = dt_util.now().replace(tzinfo=None, microsecond=0)
     m = _mocks(now_utc, now_paris)
-    with m[0], m[1], m[2], m[3]:
+    with contextlib.ExitStack() as stack:
+        for p in m:
+            stack.enter_context(p)
         entry = await _setup(hass)
         # Les toutes premières actualisations sont des tâches de fond (ne bloquent pas le démarrage) :
         # il faut les attendre explicitement pour un état déterministe dans le test.
@@ -116,10 +127,16 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
         gsncf = next(s for s in states.values() if s.attributes.get("stop_id") == "stop_area:SNC:FR::LMU:mp:")
         assert gsncf.attributes["departs"][0]["voie"] == "5" and gsncf.attributes["departs"][0]["numero"] == "8572"
 
+        infos = next(s for s in states.values() if "ascenseurs" in s.attributes)
+        assert infos.state == "1"  # un ascenseur en panne
+        assert infos.attributes["ascenseurs"][0]["etat"] == "KO"
+        assert infos.attributes["services"] == ["Piano en libre service"]
+        assert infos.attributes["proprete"]["taux"] == 94.8
+
         buttons = [s for s in states if s.startswith("button.")]
-        assert len(buttons) == 4  # une par source : IDFM départs, IDFM trafic, SNCF, SNCF voies
+        assert len(buttons) == 5  # une par source : IDFM départs, IDFM trafic, SNCF, SNCF voies, Gares & Connexions
         diag = [s for s in states.values() if s.attributes.get("refus_429") is not None]
-        assert len(diag) == 4
+        assert len(diag) == 5
 
     # 429 : la dernière réponse reste, marquée « mémorisée »
     with patch.object(api.PrimClient, "disruptions_bulk", AsyncMock(side_effect=api.RateLimitError("HTTP 429"))):
@@ -132,7 +149,9 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
         assert coord.refus_429 == 1
 
     # bouton : l'appui relance la source
-    with m[0] as sm, m[1], m[2], m[3]:
+    with contextlib.ExitStack() as stack:
+        cms = [stack.enter_context(p) for p in m]
+        sm = cms[0]
         btn = next(b for b in buttons if "idfm" in b and "depart" in b)
         await hass.services.async_call("button", "press", {"entity_id": btn}, blocking=True)
         await hass.async_block_till_done()
@@ -145,7 +164,9 @@ async def test_night_pause(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
     await hass.config.async_set_time_zone("Europe/Paris")
     freezer.move_to("2026-12-20T09:00:00+00:00")
     m = _mocks(dt_util.utcnow(), dt_util.now().replace(tzinfo=None, microsecond=0))
-    with m[0] as sm, m[1], m[2], m[3]:
+    with contextlib.ExitStack() as stack:
+        cms = [stack.enter_context(p) for p in m]
+        sm = cms[0]
         entry = await _setup(hass)
         await hass.async_block_till_done(wait_background_tasks=True)
         calls = sm.await_count

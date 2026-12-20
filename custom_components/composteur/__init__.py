@@ -13,14 +13,16 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from .api import PrimClient, SncfClient
+from .api import GaresConnexionsClient, PrimClient, SncfClient
 from .const import (
     CARDS_URL,
+    CONF_GARES_INFOS_INTERVAL,
     CONF_IDFM_DEPARTS_INTERVAL,
     CONF_IDFM_TRAFIC_INTERVAL,
     CONF_PRIM_KEY,
     CONF_SNCF_INTERVAL,
     CONF_SNCF_KEY,
+    DEFAULT_GARES_INFOS_INTERVAL,
     DEFAULT_IDFM_DEPARTS_INTERVAL,
     DEFAULT_IDFM_TRAFIC_INTERVAL,
     DEFAULT_SNCF_INTERVAL,
@@ -29,6 +31,7 @@ from .const import (
 )
 from .coordinator import (
     ComposteurCoordinator,
+    GaresInfosCoordinator,
     IdfmDepartsCoordinator,
     IdfmTraficCoordinator,
     SncfCoordinator,
@@ -75,10 +78,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -
             hass, entry, int(opts.get(CONF_IDFM_TRAFIC_INTERVAL, DEFAULT_IDFM_TRAFIC_INTERVAL)), client
         )
     if sncf := _key(entry, CONF_SNCF_KEY):
+        sncf_client = SncfClient(session, sncf)
         coords["sncf"] = SncfCoordinator(
-            hass, entry, int(opts.get(CONF_SNCF_INTERVAL, DEFAULT_SNCF_INTERVAL)), SncfClient(session, sncf)
+            hass, entry, int(opts.get(CONF_SNCF_INTERVAL, DEFAULT_SNCF_INTERVAL)), sncf_client
         )
         coords["sncf_voies"] = SncfVoiesCoordinator(hass, entry, session)
+        coords["gares_infos"] = GaresInfosCoordinator(
+            hass,
+            entry,
+            int(opts.get(CONF_GARES_INFOS_INTERVAL, DEFAULT_GARES_INFOS_INTERVAL)),
+            sncf_client,
+            GaresConnexionsClient(session),
+        )
     for coord in coords.values():
         await coord.async_load()
         if coord.subentries:

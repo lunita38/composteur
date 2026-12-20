@@ -303,6 +303,12 @@ class SncfClient(_Client):
             )
         return out
 
+    async def stop_area_uic(self, stop_id: str) -> str:
+        """Code UIC (8 chiffres) d'une gare SNCF, depuis son identifiant Navitia."""
+        data = await self._get(f"{SNCF_BASE}/stop_areas/{stop_id}", auth=self._auth)
+        areas = data.get("stop_areas") or []
+        return _uic(areas[0]) if areas else ""
+
     async def departures(self, stop_id: str, count: int) -> list[dict[str, Any]]:
         data = await self._get(
             f"{SNCF_BASE}/stop_areas/{stop_id}/departures",
@@ -419,3 +425,89 @@ def parse_siri_platforms(raw: bytes) -> dict[str, str]:
         elif tag == f"{_SIRI}EstimatedVehicleJourney":
             el.clear()
     return out
+
+
+GC_BASE = "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets"
+
+
+def _q(value: str) -> str:
+    """Échappe une valeur pour une clause `where` ODSQL (apostrophes doublées)."""
+    return value.replace("'", "''")
+
+
+class GaresConnexionsClient(_Client):
+    """Données ouvertes Gares & Connexions (ressources.data.sncf.com, sans clé)."""
+
+    async def _records(self, dataset: str, where: str, limit: int = 20, order_by: str | None = None) -> list[dict[str, Any]]:
+        params: dict[str, str] = {"where": where, "limit": str(limit)}
+        if order_by:
+            params["order_by"] = order_by
+        data = await self._get(f"{GC_BASE}/{dataset}/records", params)
+        return data.get("results") or []
+
+    async def resolve(self, uic: str) -> tuple[str, str] | None:
+        """(identifiant interne de la gare, trigramme) depuis son code UIC, ou None si inconnue."""
+        rows = await self._records("gares-de-voyageurs", f"codes_uic like '{_q(uic)}'", limit=1)
+        if not rows:
+            return None
+        return str(rows[0].get("id") or ""), str(rows[0].get("libellecourt") or "")
+
+    async def ascenseurs(self, gare_id: str) -> list[dict[str, str]]:
+        """Ascenseurs et escaliers mécaniques : libellé, localisation, état (OK/KO/INCONNU)."""
+        rows = await self._records("etat-fonctionnement-elevatique-gare", f"gareid='{_q(gare_id)}'", limit=50)
+        return [
+            {
+                "libelle": str(r.get("libelle") or ""),
+                "localisation": str(r.get("localisationdescriptive") or ""),
+                "etat": str(r.get("etat_de_fonctionnement") or "INCONNU"),
+            }
+            for r in rows
+        ]
+
+    async def horaires(self, uic: str) -> dict[str, dict[str, str]]:
+        """Horaires d'ouverture, par jour de la semaine."""
+        rows = await self._records("horaires-des-gares1", f"uic='00{_q(uic)}'", limit=7)
+        return {
+            str(r.get("jour") or ""): {
+                "normal": str(r.get("horaire_normal") or ""),
+                "ferie": str(r.get("horaire_ferie") or ""),
+            }
+            for r in rows
+        }
+
+    async def guichets(self, uic: str) -> list[dict[str, Any]]:
+        """Guichets, automates et points de vente, avec les moyens de paiement acceptés."""
+        rows = await self._records("points-vente", f"gare_code_uic='{_q(uic)}'", limit=20)
+        return [
+            {
+                "type": str(r.get("type_de_point_de_vente") or ""),
+                "cb": r.get("cb") == "Oui",
+                "especes": r.get("especes") == "Oui",
+                "cheque": r.get("cheque") == "Oui",
+            }
+            for r in rows
+        ]
+
+    async def services(self, trigramme: str) -> list[str]:
+        """Services d'attente en gare (bornes de recharge, piano, etc.)."""
+        if not trigramme:
+            return []
+        rows = await self._records("service-d-attente-en-gare-api", f"trigramme='{_q(trigramme)}'", limit=30)
+        return sorted({str(r.get("serviceattente") or "") for r in rows} - {""})
+
+    async def accessibilite(self, uic: str) -> list[str]:
+        """Équipements d'accessibilité (PMR)."""
+        rows = await self._records("equipements-accessibilite-en-gare", f"uic='{_q(uic)}'", limit=30)
+        return sorted({str(r.get("accessibilite") or "") for r in rows} - {""})
+
+    async def proprete(self, uic: str) -> dict[str, Any]:
+        """Dernier taux de conformité propreté publié."""
+        rows = await self._records("proprete-en-gare", f"uic='00{_q(uic)}'", limit=1, order_by="mois desc")
+        if not rows:
+            return {}
+        r = rows[0]
+        return {
+            "mois": str(r.get("mois") or ""),
+            "taux": r.get("taux_conformite"),
+            "observations": r.get("nombre_observations"),
+        }

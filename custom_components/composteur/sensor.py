@@ -13,7 +13,15 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import ComposteurConfigEntry
-from .const import CONF_LINE_ID, CONF_STOP_ID, SUB_GARE_IDFM, SUB_GARE_SNCF, SUB_LIGNE_IDFM, SUB_TRAJET_SNCF
+from .const import (
+    CONF_LINE_ID,
+    CONF_STOP_ID,
+    SRC_GARES_INFOS,
+    SUB_GARE_IDFM,
+    SUB_GARE_SNCF,
+    SUB_LIGNE_IDFM,
+    SUB_TRAJET_SNCF,
+)
 from .coordinator import ComposteurCoordinator
 from .entity import SOURCES, SubentryEntity, main_device, to_dt
 
@@ -28,8 +36,10 @@ async def async_setup_entry(
     async_add_entities([SourceSensor(c) for c in coords.values()])
     for coord in coords.values():
         for sub in coord.subentries:
-            if sub.subentry_type == SUB_LIGNE_IDFM:
-                ent: SensorEntity = TraficSensor(coord, sub, "trafic")
+            if coord.source == SRC_GARES_INFOS:
+                ent: SensorEntity = GareInfosSensor(coord, sub, "infos_gare")
+            elif sub.subentry_type == SUB_LIGNE_IDFM:
+                ent = TraficSensor(coord, sub, "trafic")
             elif sub.subentry_type == SUB_TRAJET_SNCF:
                 ent = NextSensor(coord, sub, "prochain_train", "trains")
             elif sub.subentry_type in (SUB_GARE_IDFM, SUB_GARE_SNCF):
@@ -163,6 +173,43 @@ class TraficSensor(SubentryEntity, SensorEntity):
                 "a_venir": sum(1 for p in items if not p["en_cours"] and not p["ascenseur"]),
                 "ascenseurs_en_panne": sum(1 for p in items if p["en_cours"] and p["ascenseur"]),
                 "perturbations": items,
+            }
+        )
+        return attrs
+
+
+class GareInfosSensor(SubentryEntity, SensorEntity):
+    """Infos Gares & Connexions d'une gare SNCF : état = nombre d'ascenseurs/escaliers en panne."""
+
+    _attr_icon = "mdi:information-outline"
+    _unrecorded_attributes = frozenset({"ascenseurs", "horaires", "guichets", "services", "accessibilite"})
+
+    @property
+    def _data(self) -> dict[str, Any]:
+        return self.slot.get("donnees") or {}
+
+    @property
+    def native_value(self) -> int | None:
+        if not self.slot:
+            return None
+        return sum(1 for a in self._data.get("ascenseurs") or [] if a.get("etat") not in ("OK", "INCONNU"))
+
+    @property
+    def icon(self) -> str:
+        return "mdi:alert-outline" if (self.native_value or 0) > 0 else "mdi:information-outline"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = self._data
+        attrs = self.base_attrs()
+        attrs.update(
+            {
+                "ascenseurs": d.get("ascenseurs") or [],
+                "horaires": d.get("horaires") or {},
+                "guichets": d.get("guichets") or [],
+                "services": d.get("services") or [],
+                "accessibilite": d.get("accessibilite") or [],
+                "proprete": d.get("proprete") or {},
             }
         )
         return attrs

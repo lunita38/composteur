@@ -37,7 +37,8 @@
           "sncf_interval": "SNCF : toutes les",
           "night_pause": "Pause de nuit (économise le quota)",
           "night_start": "Début de la pause",
-          "night_end": "Fin de la pause"
+          "night_end": "Fin de la pause",
+          "gares_infos_interval": "Gares & Connexions : toutes les"
         }
       }
     }
@@ -201,6 +202,9 @@
       },
       "derniere_actualisation": {
         "name": "Dernière actualisation {source}"
+      },
+      "infos_gare": {
+        "name": "Infos gare"
       }
     },
     "button": {

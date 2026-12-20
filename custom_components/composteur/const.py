@@ -20,10 +20,12 @@ CONF_SNCF_INTERVAL = "sncf_interval"
 CONF_NIGHT_PAUSE = "night_pause"
 CONF_NIGHT_START = "night_start"
 CONF_NIGHT_END = "night_end"
+CONF_GARES_INFOS_INTERVAL = "gares_infos_interval"
 
 DEFAULT_IDFM_DEPARTS_INTERVAL = 5  # minutes : reste sous le quota PRIM par défaut (1000/j) avec 3-4 gares et la pause de nuit
 DEFAULT_IDFM_TRAFIC_INTERVAL = 5  # minutes
 DEFAULT_SNCF_INTERVAL = 5  # minutes
+DEFAULT_GARES_INFOS_INTERVAL = 120  # minutes : infos Gares & Connexions, surtout statiques (sans clé, sans quota)
 DEFAULT_NIGHT_START = "01:00:00"
 DEFAULT_NIGHT_END = "05:00:00"
 
@@ -51,5 +53,6 @@ SRC_IDFM_DEPARTS = "idfm_departs"
 SRC_IDFM_TRAFIC = "idfm_trafic"
 SRC_SNCF = "sncf"
 SRC_SNCF_VOIES = "sncf_voies"
+SRC_GARES_INFOS = "gares_infos"
 
 MODES_IDFM = ["train", "rer", "metro", "tram", "bus", "autre"]

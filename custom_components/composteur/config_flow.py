@@ -37,6 +37,7 @@ from .const import (
     CONF_END,
     CONF_FROM,
     CONF_FROM_NAME,
+    CONF_GARES_INFOS_INTERVAL,
     CONF_IDFM_DEPARTS_INTERVAL,
     CONF_IDFM_TRAFIC_INTERVAL,
     CONF_LINE_ID,
@@ -51,6 +52,7 @@ from .const import (
     CONF_STOP_ID,
     CONF_TO,
     CONF_TO_NAME,
+    DEFAULT_GARES_INFOS_INTERVAL,
     DEFAULT_IDFM_DEPARTS_INTERVAL,
     DEFAULT_IDFM_TRAFIC_INTERVAL,
     DEFAULT_NIGHT_END,
@@ -70,6 +72,11 @@ MANUAL = "__manuel__"
 
 def _minutes(default: int) -> NumberSelector:
     return NumberSelector(NumberSelectorConfig(min=1, max=60, step=1, unit_of_measurement="min", mode=NumberSelectorMode.BOX))
+
+
+def _minutes_longues() -> NumberSelector:
+    """Pour les sources sans quota (surtout statiques) : intervalle plus large possible."""
+    return NumberSelector(NumberSelectorConfig(min=15, max=720, step=15, unit_of_measurement="min", mode=NumberSelectorMode.BOX))
 
 
 async def _check_keys(hass, prim: str, sncf: str) -> dict[str, str]:
@@ -161,6 +168,7 @@ class ComposteurOptionsFlow(OptionsFlow):
                 vol.Required(CONF_IDFM_DEPARTS_INTERVAL, default=DEFAULT_IDFM_DEPARTS_INTERVAL): _minutes(3),
                 vol.Required(CONF_IDFM_TRAFIC_INTERVAL, default=DEFAULT_IDFM_TRAFIC_INTERVAL): _minutes(5),
                 vol.Required(CONF_SNCF_INTERVAL, default=DEFAULT_SNCF_INTERVAL): _minutes(5),
+                vol.Required(CONF_GARES_INFOS_INTERVAL, default=DEFAULT_GARES_INFOS_INTERVAL): _minutes_longues(),
                 vol.Required(CONF_NIGHT_PAUSE, default=True): BooleanSelector(),
                 vol.Required(CONF_NIGHT_START, default=DEFAULT_NIGHT_START): TimeSelector(),
                 vol.Required(CONF_NIGHT_END, default=DEFAULT_NIGHT_END): TimeSelector(),
