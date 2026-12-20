@@ -253,34 +253,40 @@ class GaresInfosCoordinator(ComposteurCoordinator):
         super().__init__(hass, entry, minutes)
         self._sncf = sncf
         self._gc = gc
-        self._resolved: dict[str, tuple[str, str, str]] = {}  # subentry_id -> (uic, gare_id, trigramme)
+        self._resolved: dict[str, tuple[list[str], str, str]] = {}  # subentry_id -> (uics, gare_id, trigramme)
 
-    async def _resolve(self, sub: ConfigSubentry) -> tuple[str, str, str]:
-        """Résout une fois pour toutes l'UIC, l'identifiant interne et le trigramme d'une gare."""
+    async def _resolve(self, sub: ConfigSubentry) -> tuple[list[str], str, str]:
+        """Résout une fois pour toutes les codes UIC, l'identifiant interne et le trigramme.
+
+        On part de la position de l'arrêt : un arrêt IDFM n'a pas de code UIC, et le
+        champ « codes_uic » de Gares & Connexions ne se filtre pas partiellement.
+        """
         if sub.subentry_id in self._resolved:
             return self._resolved[sub.subentry_id]
-        uic = await self._sncf.stop_area_uic(sub.data[CONF_STOP_ID])
-        if not uic:
-            raise ApiError("pas de code UIC : ce n'est pas une gare SNCF (arrêt IDFM ?)")
-        found = await self._gc.resolve(uic)
+        point = await self._sncf.stop_area_coord(sub.data[CONF_STOP_ID])
+        if point is None:
+            raise ApiError("position de la gare inconnue")
+        found = await self._gc.resolve_point(*point)
         if not found:
-            raise ApiError(f"gare UIC {uic} absente des données Gares & Connexions")
-        gare_id, trigramme = found
-        self._resolved[sub.subentry_id] = (uic, gare_id, trigramme)
+            raise ApiError("aucune gare Gares & Connexions à moins de 900 m de cet arrêt")
+        gare_id, trigramme, uics = found
+        if not uics:
+            raise ApiError("gare sans code UIC dans Gares & Connexions")
+        self._resolved[sub.subentry_id] = (uics, gare_id, trigramme)
         return self._resolved[sub.subentry_id]
 
     async def _fetch(self, subs: list[ConfigSubentry]) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for sub in subs:
             try:
-                uic, gare_id, trigramme = await self._resolve(sub)
+                uics, gare_id, trigramme = await self._resolve(sub)
                 out[sub.subentry_id] = {
                     "ascenseurs": await self._gc.ascenseurs(gare_id),
-                    "horaires": await self._gc.horaires(uic),
-                    "guichets": await self._gc.guichets(uic),
+                    "horaires": await self._gc.horaires(uics),
+                    "guichets": await self._gc.guichets(uics),
                     "services": await self._gc.services(trigramme),
-                    "accessibilite": await self._gc.accessibilite(uic),
-                    "proprete": await self._gc.proprete(uic),
+                    "accessibilite": await self._gc.accessibilite(uics),
+                    "proprete": await self._gc.proprete(uics),
                 }
             except AuthError:
                 raise

@@ -1,5 +1,9 @@
 # Changelog
 
+## Non publié
+
+- Infos gare : la gare est maintenant retrouvée par sa position, et non par son code UIC. Deux raisons : un arrêt IDFM n'a pas de code UIC, et le champ « codes_uic » de Gares & Connexions est multivalué (« 87686030;87686006 »), donc l'API ne sait pas le filtrer partiellement. Les six jeux de données sont interrogés avec tous les codes UIC de la gare. Cela corrige « Infos gare » restée indisponible pour Paris Gare de Lyon.
+
 ## 1.2.0
 
 - L'icône et le bandeau sont maintenant livrés dans l'intégration (`brand/`), donc Home Assistant et le marketplace les affichent sans passer par le dépôt `home-assistant/brands` (Home Assistant 2026.3 ou plus récent).

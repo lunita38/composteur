@@ -314,6 +314,16 @@ class SncfClient(_Client):
         areas = data.get("stop_areas") or []
         return _uic(areas[0]) if areas else ""
 
+    async def stop_area_coord(self, stop_id: str) -> tuple[float, float] | None:
+        """(longitude, latitude) d'un arrêt Navitia, SNCF ou IDFM."""
+        data = await self._get(f"{SNCF_BASE}/stop_areas/{stop_id}", auth=self._auth)
+        areas = data.get("stop_areas") or []
+        coord = (areas[0].get("coord") or {}) if areas else {}
+        try:
+            return float(coord["lon"]), float(coord["lat"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
     async def departures(self, stop_id: str, count: int) -> list[dict[str, Any]]:
         data = await self._get(
             f"{SNCF_BASE}/stop_areas/{stop_id}/departures",
@@ -435,6 +445,11 @@ def parse_siri_platforms(raw: bytes) -> dict[str, str]:
 GC_BASE = "https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets"
 
 
+def _in(field: str, values: list[str], prefixe: str = "") -> str:
+    """« champ in ('a','b') » : seule forme fiable, le champ codes_uic étant multivalué."""
+    return f"{field} in ({', '.join(chr(39) + prefixe + _q(v) + chr(39) for v in values)})"
+
+
 def _q(value: str) -> str:
     """Échappe une valeur pour une clause `where` ODSQL (apostrophes doublées)."""
     return value.replace("'", "''")
@@ -450,12 +465,23 @@ class GaresConnexionsClient(_Client):
         data = await self._get(f"{GC_BASE}/{dataset}/records", params)
         return data.get("results") or []
 
-    async def resolve(self, uic: str) -> tuple[str, str] | None:
-        """(identifiant interne de la gare, trigramme) depuis son code UIC, ou None si inconnue."""
-        rows = await self._records("gares-de-voyageurs", f"codes_uic like '{_q(uic)}'", limit=1)
+    async def resolve_point(self, lon: float, lat: float) -> tuple[str, str, list[str]] | None:
+        """(identifiant interne, trigramme, codes UIC) de la gare la plus proche d'un point.
+
+        On passe par la position et non par le code UIC : « codes_uic » est un champ
+        multivalué (« 87686030;87686006 ») que l'API ne sait pas filtrer partiellement,
+        et un arrêt IDFM n'a de toute façon pas de code UIC.
+        """
+        rows = await self._records(
+            "gares-de-voyageurs",
+            f"within_distance(position_geographique, geom'POINT({lon} {lat})', 900m)",
+            limit=1,
+            order_by=f"distance(position_geographique, geom'POINT({lon} {lat})')",
+        )
         if not rows:
             return None
-        return str(rows[0].get("id") or ""), str(rows[0].get("libellecourt") or "")
+        uics = [c for c in str(rows[0].get("codes_uic") or "").split(";") if c.strip()]
+        return str(rows[0].get("id") or ""), str(rows[0].get("libellecourt") or ""), uics
 
     async def ascenseurs(self, gare_id: str) -> list[dict[str, str]]:
         """Ascenseurs et escaliers mécaniques : libellé, localisation, état (OK/KO/INCONNU)."""
@@ -469,9 +495,9 @@ class GaresConnexionsClient(_Client):
             for r in rows
         ]
 
-    async def horaires(self, uic: str) -> dict[str, dict[str, str]]:
+    async def horaires(self, uics: list[str]) -> dict[str, dict[str, str]]:
         """Horaires d'ouverture, par jour de la semaine."""
-        rows = await self._records("horaires-des-gares1", f"uic='00{_q(uic)}'", limit=7)
+        rows = await self._records("horaires-des-gares1", _in("uic", uics, "00"), limit=7)
         return {
             str(r.get("jour") or ""): {
                 "normal": str(r.get("horaire_normal") or ""),
@@ -480,9 +506,9 @@ class GaresConnexionsClient(_Client):
             for r in rows
         }
 
-    async def guichets(self, uic: str) -> list[dict[str, Any]]:
+    async def guichets(self, uics: list[str]) -> list[dict[str, Any]]:
         """Guichets, automates et points de vente, avec les moyens de paiement acceptés."""
-        rows = await self._records("points-vente", f"gare_code_uic='{_q(uic)}'", limit=20)
+        rows = await self._records("points-vente", _in("gare_code_uic", uics), limit=20)
         return [
             {
                 "type": str(r.get("type_de_point_de_vente") or ""),
@@ -500,14 +526,14 @@ class GaresConnexionsClient(_Client):
         rows = await self._records("service-d-attente-en-gare-api", f"trigramme='{_q(trigramme)}'", limit=30)
         return sorted({str(r.get("serviceattente") or "") for r in rows} - {""})
 
-    async def accessibilite(self, uic: str) -> list[str]:
+    async def accessibilite(self, uics: list[str]) -> list[str]:
         """Équipements d'accessibilité (PMR)."""
-        rows = await self._records("equipements-accessibilite-en-gare", f"uic='{_q(uic)}'", limit=30)
+        rows = await self._records("equipements-accessibilite-en-gare", _in("uic", uics), limit=30)
         return sorted({str(r.get("accessibilite") or "") for r in rows} - {""})
 
-    async def proprete(self, uic: str) -> dict[str, Any]:
+    async def proprete(self, uics: list[str]) -> dict[str, Any]:
         """Dernier taux de conformité propreté publié."""
-        rows = await self._records("proprete-en-gare", f"uic='00{_q(uic)}'", limit=1, order_by="mois desc")
+        rows = await self._records("proprete-en-gare", _in("uic", uics, "00"), limit=1, order_by="mois desc")
         if not rows:
             return {}
         r = rows[0]

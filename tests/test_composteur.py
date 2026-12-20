@@ -84,8 +84,12 @@ def _mocks(now_utc, now_paris, siri=SIRI):
         patch.object(api.PrimClient, "disruptions_bulk", AsyncMock(return_value=samples.disruptions_bulk(now_paris))),
         patch.object(api.SncfClient, "_get", AsyncMock(side_effect=lambda url, *a, **k: samples.sncf_journeys(now_paris) if "journeys" in url else samples.sncf_departures(now_paris))),
         patch("custom_components.composteur.coordinator.fetch_siri_et", AsyncMock(return_value=siri)),
-        patch.object(api.SncfClient, "stop_area_uic", AsyncMock(return_value="87391003")),
-        patch.object(api.GaresConnexionsClient, "resolve", AsyncMock(return_value=("gare-uuid-1", "PMP"))),
+        patch.object(api.SncfClient, "stop_area_coord", AsyncMock(return_value=(2.3200, 48.8400))),
+        patch.object(
+            api.GaresConnexionsClient,
+            "resolve_point",
+            AsyncMock(return_value=("gare-uuid-1", "PMP", ["87391003"])),
+        ),
         patch.object(api.GaresConnexionsClient, "ascenseurs", AsyncMock(return_value=[{"libelle": "Ascenseur A", "localisation": "Hall 1", "etat": "KO"}])),
         patch.object(api.GaresConnexionsClient, "horaires", AsyncMock(return_value={"Lundi": {"normal": "05:00-01:15", "ferie": "05:00-01:15"}})),
         patch.object(api.GaresConnexionsClient, "guichets", AsyncMock(return_value=[{"type": "Guichet", "cb": True, "especes": True, "cheque": False}])),
@@ -175,3 +179,13 @@ async def test_night_pause(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
         await hass.async_block_till_done()
         assert sm.await_count == calls  # pas d'appel la nuit
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_filtre_uic_multivalue():
+    """« codes_uic » est multivalué : seul « in (…) » filtre ces jeux de données."""
+    assert api._in("uic", ["87686030", "87686006"], "00") == (
+        "uic in ('0087686030', '0087686006')"
+    )
+    assert api._in("gare_code_uic", ["87686006"]) == "gare_code_uic in ('87686006')"
+    # Une apostrophe est doublée, pas injectée.
+    assert api._in("uic", ["a'b"]) == "uic in ('a''b')"
