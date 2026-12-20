@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.2.0
 
 - L'icône et le bandeau sont maintenant livrés dans l'intégration (`brand/`), donc Home Assistant et le marketplace les affichent sans passer par le dépôt `home-assistant/brands` (Home Assistant 2026.3 ou plus récent).
 
