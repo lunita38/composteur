@@ -376,6 +376,21 @@ class SncfClient(_Client):
         )
         return cands
 
+    async def proches(self, lon: float, lat: float) -> list[dict[str, Any]]:
+        """Arrêts de la couverture SNCF autour d'un point (la recherche par nom ne renvoie parfois
+        que l'arrêt IDFM d'une gare, par exemple Paris Gare de Lyon)."""
+        data = await self._get(
+            f"{SNCF_BASE}/coord/{lon};{lat}/places_nearby",
+            [("type[]", "stop_area"), ("distance", "800"), ("count", "20")],
+            auth=self._auth,
+        )
+        brut = data.get("places_nearby") or []
+        cands = parse_gare_candidates(brut)
+        _LOGGER.warning(
+            "Arrêts SNCF autour de %s,%s : %s", lon, lat, [(o.get("id"), o.get("name")) for o in brut[:10]]
+        )
+        return cands
+
     async def search(self, query: str) -> list[tuple[str, str]]:
         """Tous les arrêts de la couverture SNCF : un trajet peut partir d'un arrêt à identifiant IDFM
         (Dreux, par exemple), le filtre trop strict de la 1.1.1 les écartait."""
