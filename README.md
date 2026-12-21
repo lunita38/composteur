@@ -23,12 +23,15 @@ Composteur réunit dans Home Assistant les départs, les trajets et l'info trafi
 
 | Ajout | Entité | État | Attributs principaux |
 | --- | --- | --- | --- |
-| Gare | Prochain départ IDFM | horodatage | `departs` (ligne, mode, destination, voie, numéro, mission), `memorise` |
-| Gare | Prochain départ SNCF | horodatage | `departs` (destination, numéro, voie, retard) |
+| Gare | Prochain départ IDFM | horodatage | `departs` (ligne, couleur, mode, destination, voie, numéro, mission, statut), `fin_service` (lignes en fin de service), `memorise` |
+| Gare | Prochain départ SNCF | horodatage | `departs` (destination, numéro, voie, retard, hall, perturbations) |
 | Gare | Infos gare | nombre d'ascenseurs/escaliers en panne | `ascenseurs`, `horaires`, `guichets`, `services`, `accessibilite`, `proprete` |
-| Ligne IDFM | Info trafic | OK, Travaux, Perturbé, Interrompu, Info | `perturbations`, `en_cours`, `a_venir`, `ascenseurs_en_panne` |
-| Trajet SNCF | Prochain train | horodatage | `trains` (départ, arrivée, retard, voie, numéro, messages), `voie`, `retard` |
+| Ligne IDFM | Info trafic | OK, Travaux, Perturbé, Interrompu, Info | `perturbations` (période, arrêts concernés, cause), `en_cours`, `a_venir`, `couleur`, `reseau`, `type_ligne` |
+| Ligne IDFM | Ascenseurs en panne | nombre d'ascenseurs en panne sur la ligne | `pannes` (gare, emplacement, début, fin, source) |
+| Trajet SNCF | Prochain train | horodatage | `trains` (départ, arrivée, retard, voie, numéro, messages), `passes` (trains partis depuis moins de 6 h), `voie`, `retard` |
 | Chaque source | Actualiser (bouton), Dernière actualisation | horodatage | `refus_429`, `erreur` |
+
+Dans les départs SNCF d'une gare, le métro, le tram et le bus sont écartés (ils sont dans les départs IDFM) et les RER et Transilien sont limités à 40, pour que les grandes lignes restent visibles.
 
 Une gare n'a que les capteurs que permettent tes clés : sans clé PRIM, pas de départs IDFM ; sans jeton SNCF, ni départs SNCF ni infos gare. Les deux arrêts d'une même gare sont rapprochés par leur position, pas par leur nom.
 
@@ -60,15 +63,15 @@ Les cartes sont servies par l'intégration : rien à ajouter dans les ressources
 | `composteur-gare-card` | Infos Gares & Connexions d'une gare |
 | `composteur-gares-card` | Résumé de toutes tes gares : pannes d'ascenseurs, horaire du jour, propreté, services (détail au toucher) |
 | `composteur-sources-card` | Une tuile par source, appui = actualiser |
-| `composteur-accueil-card` | Tuiles de navigation vers les vues |
+| `composteur-accueil-card` | Tuiles de navigation vers les vues, avec un sous-titre (prochain départ, état d'une ligne) |
 
 ## Options
 
-Intervalles d'actualisation par source et pause de nuit (par défaut de 1 h à 5 h) pour ménager les quotas des API. Un appui sur un bouton « Actualiser » passe outre la pause.
+Intervalles d'actualisation par source (départs IDFM 5 min, ascenseurs 60 min, infos gare 2 h…) et pause de nuit (par défaut de 1 h à 5 h) pour ménager les quotas des API. Un appui sur un bouton « Actualiser » passe outre la pause.
 
 ## Données
 
-Île-de-France Mobilités (PRIM et référentiel des lignes en données ouvertes), SNCF (api.sncf.com), SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr) et Gares & Connexions (ressources.data.sncf.com), sous leurs licences respectives.
+Île-de-France Mobilités (PRIM, dont les pannes d'ascenseur, et référentiel des lignes en données ouvertes pour les couleurs), SNCF (api.sncf.com), SNCF Voyageurs (flux temps réel sur transport.data.gouv.fr) et Gares & Connexions (ressources.data.sncf.com), sous leurs licences respectives.
 
 ## Remerciements
 
