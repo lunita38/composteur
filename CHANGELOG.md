@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2
+
+**Gare de Lyon : les grandes lignes ne sont plus coupées par les RER.** Le capteur SNCF d'une gare gardait 80 départs, presque tous des RER à Gare de Lyon. Les RER et Transilien sont désormais limités à 40 par capteur et le total passe à 120, pour que les TGV, Intercités et TER suivants restent visibles.
+
 ## 1.4.1
 
 **Les trains grandes lignes manquants à Montparnasse réapparaissent.** Le capteur SNCF d'une gare était rempli par le métro (35 départs, presque tous RATP) et coupait les TGV et trains Rémi. Le métro, le tram et le bus sont désormais écartés du capteur SNCF (ils restent dans les départs IDFM), 300 départs sont demandés à l'API et 80 sont gardés dans le capteur.
