@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+**Tableau des départs plus lisible, avec le bon hall à Gare de Lyon.** La voie passe sous l'heure et le hall, dans la colonne de gauche, et la destination reprend toute la largeur. À Gare de Lyon, une voie à lettres est au hall 1 et une voie à chiffres au hall 2 ; quand l'API donne « Hall 2 » à la place de la voie, il s'affiche comme hall. Les doublons disparaissent des grandes lignes (nom du type de train déjà dans le badge, nom du parcours, « Temps réel » sur chaque ligne) : il reste le numéro, la ligne et le réseau, les vélos et le CO₂.
+
 ## 1.5.0
 
 **Nouvelle carte `composteur-gares-card` : le résumé de toutes tes gares.** Une tuile par gare (trouvées automatiquement) avec une pastille « tout fonctionne » ou « 3/5 en panne », l'horaire d'ouverture du jour, la propreté, le nombre de guichets et de services, et les équipements en panne avec leur localisation. Au toucher, le détail : horaires de la semaine, services et accessibilité. En haut, un bilan de toutes les gares.

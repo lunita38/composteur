@@ -1401,7 +1401,7 @@ function tableauHtml(hass, cfg) {
     const showCd = !cancelled && (r.atStop || (minLeft <= CD_WINDOW_MIN && minLeft >= -2));
     const imminent = !cancelled && (r.atStop || (minLeft <= IMMINENT_MIN && minLeft >= -2));
     const cdTxt = r.atStop ? '' : (minLeft < 1 ? '< 1 min' : (minLeft < 60 ? `${minLeft} min` : `${Math.floor(minLeft / 60)} h ${pad(minLeft % 60)}`));
-    const cdSlot = `<div style="flex-shrink:0;min-width:56px;text-align:right">`
+    const cdSlot = `<div style="flex-shrink:0;align-self:flex-start;min-width:56px;text-align:right">`
       + (showCd ? (cdTxt ? `<div style="font-size:15px;font-weight:700;line-height:1.1;color:${late ? '#ff6b6b' : YEL}">${esc(cdTxt)}</div>` : '')
         + (imminent ? `<div style="display:inline-block;margin-top:3px;background:${r.atStop ? '#00A88F' : '#EF662F'};color:#fff;border-radius:8px;padding:0 5px;font-size:9px;font-weight:800;line-height:14px;letter-spacing:0;white-space:nowrap">${r.atStop ? 'À QUAI' : 'IMMINENT'}</div>` : '') : '')
       + `</div>`;
@@ -1410,8 +1410,9 @@ function tableauHtml(hass, cfg) {
     const aimedTag = (late && r.aimed) ? `<div style="font-size:11px;font-weight:400;color:${MUTED};text-decoration:line-through">${fmtT(r.aimed)}</div>` : '';
     const hallM2 = String(r.hall || '').match(/hall\s*(.+)$/i);
     const hallTag = hallM2 ? `<div style="display:block;max-width:100%;box-sizing:border-box;margin-top:3px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:${YEL};color:${DARK};border-radius:5px;padding:0 4px;font-size:9.5px;font-weight:800;line-height:15px;text-decoration:none;text-align:center">HALL ${esc(hallM2[1].trim())}</div>` : '';
+    // La voie passe sous l'heure et le hall : un seul bloc à gauche, la destination garde toute la largeur.
     const plat = r.plat
-      ? `<div style="flex-shrink:0;box-sizing:border-box;min-width:34px;max-width:58px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:#fff;color:${DARK};border-radius:6px;padding:1px 8px;text-align:center;font-weight:700;font-size:16px;line-height:1.1"><div style="font-size:9px;font-weight:700;color:${RED}">VOIE</div>${esc(r.plat)}</div>`
+      ? `<div style="display:flex;align-items:baseline;justify-content:center;gap:4px;box-sizing:border-box;margin-top:3px;max-width:100%;overflow:hidden;white-space:nowrap;background:#fff;color:${DARK};border-radius:6px;padding:1px 6px;font-weight:800;font-size:15px;line-height:1.2"><span style="font-size:8.5px;font-weight:800;color:${RED}">VOIE</span>${esc(r.plat)}</div>`
       : '';
     const meta = [];
     if (!showCd) meta.push(`<span>${esc(inTxt(r.dep, r.atStop))}</span>`);
@@ -1422,16 +1423,16 @@ function tableauHtml(hass, cfg) {
     if (r.atStop) meta.push(bchip('À quai', '#00A88F', '#fff'));
     if (r.last) meta.push(bchip('Dernier départ', YEL, DARK));
     if (isRail && r.num) meta.push(`<span>${li.mode === 'rer' ? 'Mission' : 'N°'} ${esc(r.num)}</span>`);
-    if (r.name) meta.push(`<span>${esc(r.name)}</span>`);
+    if (r.name && !(li.mode === 'gl' || li.mode === 'ter')) meta.push(`<span>${esc(r.name)}</span>`);
     if (li.mode === 'gl' || li.mode === 'ter') {
-      if (li.full) meta.push(`<span style="color:#fff;font-weight:700">${esc(li.full)}</span>`);
+      // Pas de doublon : le badge dit déjà « TGV » / « IC » / « TER », la destination dit déjà « Paris - Lyon »,
+      // et « Temps réel » est l'état normal (seul « Horaire théorique » est signalé).
       if (li.night) meta.push(bchip('🌙 Train de nuit', '#2b2f77', '#fff'));
-      if (r.lineCode) meta.push(`<span>Ligne ${esc(r.lineCode)}</span>`);
-      if (r.net) meta.push(`<span>${esc(r.net)}</span>`);
+      if (r.lineCode) meta.push(`<span>Ligne ${esc(r.lineCode)}${r.net ? ' · ' + esc(r.net) : ''}</span>`);
+      else if (r.net) meta.push(`<span>${esc(r.net)}</span>`);
       if (r.disrupt && !late && !cancelled) meta.push(bchip('Perturbation', '#EF662F', '#fff'));
-      if (r.fresh === 'realtime' && !cancelled) meta.push(bchip('Temps réel', 'rgba(0,168,143,.22)', '#6fe3cf'));
-      if (r.bike) meta.push('<span>🚲 vélos acceptés</span>');
-      if (r.co2) meta.push(`<span>🌱 ${String(Math.round(r.co2 * 10) / 10).replace('.', ',')} g CO₂/km</span>`);
+      if (r.bike) meta.push('<span>🚲 vélos</span>');
+      if (r.co2) meta.push(`<span style="opacity:.75">🌱 ${String(Math.round(r.co2 * 10) / 10).replace('.', ',')} g CO₂/km</span>`);
     }
     // ── Perturbation : un appui sur la ligne ouvre une fenêtre de détail ──
     const perturbed = !!r.disrupt || cancelled || late;
@@ -1486,12 +1487,15 @@ function tableauHtml(hass, cfg) {
     }
     if (!isRail && r.stop) meta.push(`<span>${esc(r.stop)}</span>`);
     return `<div ${clickable ? stop + ' onclick="' + popJs + '" role="button"' : ''} style="padding:9px 10px;border-bottom:1px solid rgba(255,255,255,.12);${clickable ? 'cursor:pointer;' : ''}">`
-      + `<div style="display:flex;align-items:center;gap:10px">`
-      + `<div style="width:64px;flex-shrink:0;font-size:22px;font-weight:700;color:${tcol};${cancelled ? 'text-decoration:line-through;' : ''}">${fmtT(r.dep)}${aimedTag}${hallTag}${dayTag}</div>`
-      + `<span style="flex-shrink:0;background:${li.bg};color:${li.fg};border-radius:6px;padding:2px 8px;font-weight:700;font-size:13px;min-width:20px;text-align:center">${esc(li.label)}</span>`
-      + `<div style="flex:1;min-width:0;color:#fff;font-weight:700;font-size:15px;overflow-wrap:anywhere">${esc(r.dest)}</div>`
-      + plat + cdSlot + `</div>`
-      + `<div style="margin:5px 0 0 74px;font-size:12px;color:${MUTED};display:flex;flex-wrap:wrap;gap:6px;align-items:center">${meta.join('')}</div>${clickable ? popBlock : ''}</div>`;
+      + `<div style="display:flex;align-items:flex-start;gap:10px">`
+      + `<div style="width:68px;flex-shrink:0;font-size:22px;font-weight:700;line-height:1.15;color:${tcol};${cancelled ? 'text-decoration:line-through;' : ''}">${fmtT(r.dep)}${aimedTag}${hallTag}${plat}${dayTag}</div>`
+      + `<div style="flex:1;min-width:0">`
+      + `<div style="display:flex;align-items:flex-start;gap:8px">`
+      + `<span style="flex-shrink:0;margin-top:1px;background:${li.bg};color:${li.fg};border-radius:6px;padding:2px 8px;font-weight:700;font-size:13px;min-width:20px;text-align:center">${esc(li.label)}</span>`
+      + `<div style="flex:1;min-width:0;color:#fff;font-weight:700;font-size:16px;line-height:1.25;overflow-wrap:anywhere">${esc(r.dest)}</div>`
+      + cdSlot + `</div>`
+      + `<div style="margin-top:5px;font-size:12px;color:${MUTED};display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center">${meta.join('')}</div>`
+      + `</div></div>${clickable ? popBlock : ''}</div>`;
   };
 
   const parseNav = s => {
@@ -1571,6 +1575,16 @@ function tableauHtml(hass, cfg) {
       disNone: false
     };
   };
+  // Gare de Lyon : le hall 1 a des voies à lettres, le hall 2 des voies à chiffres. L'API donne parfois « Hall 2 » à la place de la voie.
+  const corrigeHall = (r, gare) => {
+    const mh = String(r.plat || '').match(/^hall\s*(\d)\b/i);
+    if (mh) { r.hall = 'Hall ' + mh[1]; r.plat = ''; return r; }
+    if (/lyon/i.test(gare) && /1\s*-\s*2/.test(String(r.hall || ''))) {
+      if (/^[A-Za-z]$/.test(r.plat)) r.hall = 'Hall 1';
+      else if (/^\d+$/.test(r.plat)) r.hall = 'Hall 2';
+    }
+    return r;
+  };
   const SUFFIXE = /\s+Prochain départ(?:\s+(?:IDFM|SNCF))?\s*$/i;
   const filtre = (cfg.gares || []).map(x => String(x).toLowerCase());
   window.__idfbData = window.__idfbData || {};
@@ -1609,7 +1623,7 @@ function tableauHtml(hass, cfg) {
     let glAt = null;
     if (g.sncf) {
       const a = g.sncf.attributes;
-      gl = a.departs.map(toGlRow).filter(Boolean).sort((x, y) => x.dep - y.dep);
+      gl = a.departs.map(toGlRow).filter(Boolean).map(r => corrigeHall(r, nm)).sort((x, y) => x.dep - y.dep);
       glAt = dateOf(a.maj) || new Date(g.sncf.last_updated);
       glState = a.erreur && !gl.length ? 'down' : (a.memorise ? 'stale' : 'ok');
     }
