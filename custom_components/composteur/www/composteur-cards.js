@@ -2768,6 +2768,198 @@ const AscenseursEditor = fabriqueEditeur([
   { cle: "title", etiquette: "Titre" },
 ]);
 
+/* --- Résumé de toutes les gares ------------------------------------------ */
+
+class ComposteurGaresCard extends CompCard {
+  setConfig(config) {
+    this._ouverts = new Set();
+    super.setConfig(config);
+  }
+
+  /** Capteurs « Infos gare » choisis, ou tous ceux de Composteur. */
+  entites() {
+    const c = this._config || {};
+    if (c.entities && c.entities.length) return c.entities;
+    if (!this._hass) return [];
+    return Object.keys(this._hass.states)
+      .filter((e) => e.startsWith("sensor.") && Array.isArray(this._hass.states[e].attributes.ascenseurs))
+      .sort();
+  }
+
+  /** Horaire du jour : « 04:45-01:30 », en tenant compte des jours fériés non gérés (jour normal). */
+  horaireDuJour(h) {
+    const jour = JOURS[(new Date().getDay() + 6) % 7];
+    return h && h[jour] ? h[jour].normal || "" : "";
+  }
+
+  resume(id) {
+    const s = this.etat(id);
+    if (!s) return null;
+    const a = s.attributes;
+    const asc = a.ascenseurs || [];
+    const pannes = asc.filter((e) => e.etat && !["OK", "INCONNU"].includes(e.etat));
+    return {
+      id,
+      nom: (a.friendly_name || id).replace(/\s*Infos gare\s*$/i, ""),
+      total: asc.length,
+      pannes,
+      horaire: this.horaireDuJour(a.horaires || {}),
+      proprete: a.proprete && a.proprete.taux ? Number(a.proprete.taux) : null,
+      guichets: (a.guichets || []).length,
+      services: a.services || [],
+      accessibilite: a.accessibilite || [],
+      horaires: a.horaires || {},
+      memorise: !!a.memorise,
+    };
+  }
+
+  tuile(g) {
+    const ouvert = this._ouverts.has(g.id);
+    const faits = [
+      g.horaire && `<span>🕒 ${esc(g.horaire)}</span>`,
+      g.proprete !== null && `<span>🧹 ${g.proprete.toFixed(0)} %</span>`,
+      g.guichets && `<span>🎫 ${g.guichets}</span>`,
+      g.services.length && `<span>🛎 ${g.services.length}</span>`,
+    ].filter(Boolean);
+    return `
+      <div class="g-tuile ${g.pannes.length ? "ko" : "ok"}">
+        <button type="button" class="g-tete" data-id="${esc(g.id)}">
+          <span class="g-nom">${esc(g.nom)}</span>
+          <span class="pastille ${g.pannes.length ? "ko" : "ok"}">
+            ${g.pannes.length ? `${g.pannes.length}/${g.total} en panne` : g.total ? "tout fonctionne" : "aucun équipement"}
+          </span>
+          <span class="fleche ${ouvert ? "ouvert" : ""}">▾</span>
+        </button>
+        ${faits.length ? `<div class="g-faits">${faits.join("")}</div>` : ""}
+        ${
+          g.pannes.length
+            ? `<div class="g-pannes">${g.pannes
+                .map(
+                  (e) => `<div class="g-panne"><b>${esc(e.libelle)}</b>${
+                    e.localisation ? `<span>${esc(e.localisation)}</span>` : ""
+                  }</div>`
+                )
+                .join("")}</div>`
+            : ""
+        }
+        ${g.memorise ? `<div class="g-memo">Données mémorisées : l'API n'a pas répondu.</div>` : ""}
+        ${ouvert ? this.detail(g) : ""}
+      </div>`;
+  }
+
+  detail(g) {
+    const jours = JOURS.filter((j) => g.horaires[j]);
+    return `
+      <div class="g-detail">
+        ${
+          jours.length
+            ? `<div class="g-titre">Horaires</div><table>${jours
+                .map((j) => `<tr><th>${esc(j)}</th><td>${esc(g.horaires[j].normal || "—")}</td></tr>`)
+                .join("")}</table>`
+            : ""
+        }
+        ${
+          g.services.length
+            ? `<div class="g-titre">Services</div><div class="puces">${g.services.map((x) => `<span>${esc(x)}</span>`).join("")}</div>`
+            : ""
+        }
+        ${
+          g.accessibilite.length
+            ? `<div class="g-titre">Accessibilité</div><div class="puces">${g.accessibilite.map((x) => `<span>${esc(x)}</span>`).join("")}</div>`
+            : ""
+        }
+      </div>`;
+  }
+
+  render() {
+    if (!this._hass || !this._config) return;
+    const ids = this.entites();
+    const gares = ids.map((id) => this.resume(id)).filter(Boolean);
+    const pannes = gares.reduce((n, g) => n + g.pannes.length, 0);
+    const bilan = gares.length
+      ? `<div class="g-bilan ${pannes ? "ko" : "ok"}">${gares.length} gare${gares.length > 1 ? "s" : ""} · ${
+          pannes ? `${pannes} équipement${pannes > 1 ? "s" : ""} en panne` : "aucune panne"
+        }</div>`
+      : "";
+    const corps = gares.length
+      ? bilan + `<div class="g-liste">${gares.map((g) => this.tuile(g)).join("")}</div>`
+      : `<div class="vide">Aucune gare trouvée : ajoute une gare SNCF dans Composteur.</div>`;
+    this.ecrire(this._config.title || "Gares", corps, "gares");
+    this.querySelectorAll(".g-tete").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = b.dataset.id;
+        this._ouverts.has(id) ? this._ouverts.delete(id) : this._ouverts.add(id);
+        this.render();
+      })
+    );
+  }
+
+  getCardSize() {
+    return 1 + this.entites().length * 2;
+  }
+
+  static getConfigElement() {
+    return document.createElement("composteur-gares-card-editor");
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  static get styles() {
+    return `
+      ${CompCard.styles}
+      .g-bilan { font-size: 12px; font-weight: 800; margin-bottom: 8px; }
+      .g-bilan.ok { color: #0a7d53; }
+      .g-bilan.ko { color: #c0392b; }
+      .g-liste { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
+      .g-tuile {
+        padding: 10px 12px; border-radius: 10px; border-left: 4px solid #0a7d53;
+        background: color-mix(in srgb, var(--primary-text-color) 5%, transparent);
+      }
+      .g-tuile.ko { border-left-color: #c0392b; }
+      .g-tete {
+        display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: none; background: none;
+        cursor: pointer; font: inherit; text-align: left; flex-wrap: wrap;
+      }
+      .g-nom { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 700; color: var(--primary-text-color); overflow-wrap: anywhere; }
+      .pastille { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; color: #fff; }
+      .pastille.ok { background: #0a7d53; }
+      .pastille.ko { background: #c0392b; }
+      .fleche { color: var(--secondary-text-color); transition: transform .15s; }
+      .fleche.ouvert { transform: rotate(180deg); }
+      .g-faits { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--secondary-text-color); }
+      .g-pannes { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+      .g-panne {
+        display: flex; flex-direction: column; padding: 6px 8px; border-radius: 8px;
+        background: color-mix(in srgb, #c0392b 12%, transparent); font-size: 12px; color: var(--primary-text-color);
+      }
+      .g-panne b { overflow-wrap: anywhere; }
+      .g-panne span { font-size: 11px; color: var(--secondary-text-color); overflow-wrap: anywhere; }
+      .g-memo { margin-top: 6px; font-size: 11px; color: var(--secondary-text-color); }
+      .g-detail { margin-top: 8px; }
+      .g-titre { margin: 8px 0 4px; font-size: 12px; font-weight: 700; color: var(--secondary-text-color); }
+      .g-detail table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      .g-detail th { text-align: left; font-weight: 600; color: var(--secondary-text-color); padding: 2px 0; }
+      .g-detail td { text-align: right; color: var(--primary-text-color); padding: 2px 0; }
+      .puces { display: flex; flex-wrap: wrap; gap: 6px; }
+      .puces span {
+        padding: 3px 8px; border-radius: 999px; font-size: 11px; color: var(--primary-text-color);
+        background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); overflow-wrap: anywhere;
+      }
+    `;
+  }
+}
+
+class GaresEditor extends CompEditor {
+  static get schema() {
+    return [
+      { name: "title", selector: { text: {} } },
+      { name: "entities", selector: capteur("ascenseurs", true) },
+    ];
+  }
+}
+
 /* --- Enregistrement ------------------------------------------------------ */
 
 const CARTES = [
@@ -2775,6 +2967,7 @@ const CARTES = [
   ["composteur-trajet-card", ComposteurTrajetCard, TrajetEditor, "Composteur · Trajet", "Prochains trains d'un trajet SNCF, avec les retards."],
   ["composteur-trafic-card", ComposteurTraficCard, TraficEditor, "Composteur · Info trafic", "État et perturbations de tes lignes."],
   ["composteur-gare-card", ComposteurGareCard, GareEditor, "Composteur · Infos gare", "Ascenseurs, horaires, guichets, services et accessibilité."],
+  ["composteur-gares-card", ComposteurGaresCard, GaresEditor, "Composteur · Résumé des gares", "Une tuile par gare : pannes d'ascenseurs, horaire du jour, propreté, services."],
   ["composteur-sources-card", ComposteurSourcesCard, SourcesEditor, "Composteur · Sources", "Dernière actualisation de chaque source ; un appui actualise."],
   ["composteur-tableau-card", ComposteurTableauCard, TableauEditor, "Composteur · Tableau des départs", "Le tableau complet : IDFM et grandes lignes par gare, avec la voie, les retards et le détail des perturbations."],
   ["composteur-trains-card", ComposteurTrainsCard, TrainsEditor, "Composteur · Trains d'un trajet", "Trains en route, déjà arrivés et prochains départs de tes trajets."],
