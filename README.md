@@ -58,6 +58,7 @@ Les cartes sont servies par l'intégration : rien à ajouter dans les ressources
 | `composteur-ascenseurs-card` | Ascenseurs en panne par gare (`vue: anciennete` : leur ancienneté) |
 | `composteur-trafic-card` | Info trafic par ligne, perturbations en cours et à venir |
 | `composteur-gare-card` | Infos Gares & Connexions d'une gare |
+| `composteur-gares-card` | Résumé de toutes tes gares : pannes d'ascenseurs, horaire du jour, propreté, services (détail au toucher) |
 | `composteur-sources-card` | Une tuile par source, appui = actualiser |
 | `composteur-accueil-card` | Tuiles de navigation vers les vues |
 
