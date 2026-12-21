@@ -2,9 +2,9 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.4.2
+## Dernière version : 1.5.0
 
-**Gare de Lyon : les grandes lignes ne sont plus coupées par les RER.** Le capteur SNCF d'une gare gardait 80 départs, presque tous des RER à Gare de Lyon. Les RER et Transilien sont désormais limités à 40 par capteur et le total passe à 120, pour que les TGV, Intercités et TER suivants restent visibles. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+**Nouvelle carte `composteur-gares-card` : le résumé de toutes tes gares.** Une tuile par gare (trouvées automatiquement) avec une pastille « tout fonctionne » ou « 3/5 en panne », l'horaire d'ouverture du jour, la propreté, le nombre de guichets et de services, et les équipements en panne avec leur localisation. Au toucher, le détail : horaires de la semaine, services et accessibilité. En haut, un bilan de toutes les gares. Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 
