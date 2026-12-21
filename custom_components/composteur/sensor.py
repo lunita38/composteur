@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -28,7 +30,9 @@ from .const import (
 from .coordinator import ComposteurCoordinator
 from .entity import SOURCES, SubentryEntity, main_device, to_dt
 
-LIST_LIMIT = 80
+LIST_LIMIT = 120
+URBAIN_LIMIT = 40
+_URBAIN = re.compile(r"^rer|transilien", re.I)
 _GRACE = timedelta(seconds=30)
 
 
@@ -100,12 +104,18 @@ class NextSensor(SubentryEntity, SensorEntity):
         items = self.slot.get("donnees") or []
         sncf = self.coordinator.source == SRC_SNCF
         out = []
+        nb_urbain = 0
         for d in items:
             t = to_dt(d.get("depart"))
             if t is None or t < now - _GRACE:
                 continue
             if sncf and not d.get("voie") and (voie := self._voie(d)):
                 d = {**d, "voie": voie}
+            if sncf and _URBAIN.search(str(d.get("mode") or "")):
+                # RER et Transilien (omniprésents à Gare de Lyon) ne doivent pas chasser les grandes lignes.
+                if nb_urbain >= URBAIN_LIMIT:
+                    continue
+                nb_urbain += 1
             out.append(d)
             if len(out) >= LIST_LIMIT:
                 break
