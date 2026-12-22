@@ -2,9 +2,9 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.5.1
+## Dernière version : 1.5.2
 
-**Tableau des départs plus lisible, avec le bon hall à Gare de Lyon.** La voie passe sous l'heure et le hall, dans la colonne de gauche, et la destination reprend toute la largeur. À Gare de Lyon, une voie à lettres est au hall 1 et une voie à chiffres au hall 2 ; quand l'API donne « Hall 2 » à la place de la voie, il s'affiche comme hall. Les doublons disparaissent des grandes lignes (nom du type de train déjà dans le badge, nom du parcours, « Temps réel » sur chaque ligne) : il reste le numéro, la ligne et le réseau, les vélos et le CO₂. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+**Fin de l'alerte « via_device obsolète » dans Réparations.** Home Assistant déprécie le paramètre `via_device` (retrait prévu en 2027.8). Composteur rattache maintenant chaque gare, ligne ou trajet à l'appareil principal avec `via_device_id`, une fois les appareils créés. Rien ne change dans l'affichage ni dans les capteurs. Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 

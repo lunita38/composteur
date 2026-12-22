@@ -179,6 +179,9 @@ async def test_full_setup(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
         appareil = ent.async_get(gare.entity_id).device_id
         assert ent.async_get(gsncf.entity_id).device_id == appareil
         assert dev.async_get(appareil).name == "Paris Montparnasse"
+        # L'appareil de la gare est rattaché à l'appareil principal (via_device_id, plus via_device).
+        principal = next(d for d in dev.devices.values() if (DOMAIN, entry.entry_id) in d.identifiers)
+        assert dev.async_get(appareil).via_device_id == principal.id
 
         infos = next(s for s in states.values() if "ascenseurs" in s.attributes)
         assert infos.state == "1"  # un ascenseur en panne

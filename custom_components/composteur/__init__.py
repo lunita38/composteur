@@ -10,6 +10,8 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
@@ -118,8 +120,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -
             entry.async_create_background_task(hass, coord.async_refresh(), f"{DOMAIN}_{coord.source}_first")
     entry.runtime_data = ComposteurData(coords)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _link_devices(hass, entry)
+    entry.async_on_unload(async_call_later(hass, 10, lambda _now: _link_devices(hass, entry)))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
+
+
+def _link_devices(hass: HomeAssistant, entry: ComposteurConfigEntry) -> None:
+    """Rattache chaque appareil de sous-entrée à l'appareil principal.
+
+    `via_device` est obsolète dans DeviceInfo : on utilise `via_device_id`
+    sur l'appareil déjà créé (fonctionne aussi sur les HA plus anciens).
+    """
+    reg = dr.async_get(hass)
+    devices = dr.async_entries_for_config_entry(reg, entry.entry_id)
+    main = next((d for d in devices if (DOMAIN, entry.entry_id) in d.identifiers), None)
+    if main is None:
+        return
+    for dev in devices:
+        if dev.id != main.id and dev.via_device_id != main.id:
+            reg.async_update_device(dev.id, via_device_id=main.id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -> bool:
