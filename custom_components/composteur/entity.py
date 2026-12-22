@@ -69,7 +69,6 @@ class SubentryEntity(CoordinatorEntity[ComposteurCoordinator]):
             manufacturer="Composteur",
             model=MODELES.get(subentry.subentry_type, subentry.subentry_type),
             entry_type=DeviceEntryType.SERVICE,
-            via_device=(DOMAIN, entry.entry_id),
         )
 
     @property
