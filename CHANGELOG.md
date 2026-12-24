@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0
+
+**Calendrier des travaux dans la carte `composteur-travaux-card`.** Chaque travaux ou perturbation (en cours ou prévu) a son mini-calendrier du mois : jours concernés en couleur de gravité, week-ends grisés, aujourd'hui entouré, avec « N j semaine / N j week-end ». Si les travaux chevauchent deux mois, les deux s'affichent côte à côte. L'intégration expose maintenant toutes les périodes non terminées (attribut `periodes` de chaque perturbation) : des travaux « chaque week-end » ou « de nuit » montrent leurs jours exacts. Les attributs `debut` et `fin` ne changent pas.
+
 ## 1.5.2
 
 **Fin de l'alerte « via_device obsolète » dans Réparations.** Home Assistant déprécie le paramètre `via_device` (retrait prévu en 2027.8). Composteur rattache maintenant chaque gare, ligne ou trajet à l'appareil principal avec `via_device_id`, une fois les appareils créés. Rien ne change dans l'affichage ni dans les capteurs.

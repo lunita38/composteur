@@ -58,6 +58,27 @@ def test_parse_disruptions():
     assert out["perturbations"][1]["arrets"] == ["Olympiades"]
 
 
+def test_parse_disruptions_toutes_les_periodes():
+    now = dt_util.now().replace(tzinfo=None)
+    bulk = samples.disruptions_bulk(now)
+    nav = samples.nav
+    from datetime import timedelta
+
+    d2 = next(d for d in bulk["disruptions"] if d["id"] == "d2")
+    d2["applicationPeriods"] = [
+        {"begin": nav(now - timedelta(days=20)), "end": nav(now - timedelta(days=19))},  # terminée : écartée
+        {"begin": nav(now + timedelta(days=9)), "end": nav(now + timedelta(days=10))},
+        {"begin": nav(now + timedelta(days=2)), "end": nav(now + timedelta(days=3))},
+    ]
+    out = api.parse_line_disruptions(bulk, "line:IDFM:C01384", now)
+    p = next(x for x in out["perturbations"] if x["id"] == "d2")
+    assert len(p["periodes"]) == 2
+    assert p["periodes"][0]["debut"] < p["periodes"][1]["debut"]  # triées
+    assert p["debut"] == p["periodes"][0]["debut"]  # la prochaine reste debut/fin
+    d1 = next(x for x in out["perturbations"] if x["id"] == "d1")
+    assert len(d1["periodes"]) == 1
+
+
 def test_parse_siri_platforms():
     voies = api.parse_siri_platforms(SIRI)
     assert voies["8572|87391003"] == "5"

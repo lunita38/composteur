@@ -407,6 +407,12 @@ def parse_line_disruptions(bulk: dict[str, Any], line_id: str, now: datetime) ->
         if not current and not future:
             continue
         b, e = current or future[0]
+        # Toutes les périodes non terminées (travaux « chaque week-end », de nuit…), pour le calendrier
+        periodes = [
+            {"debut": pb, "fin": pe}
+            for pb, pe in sorted(begin_end)
+            if pb and pe and pe >= now.isoformat()
+        ][:62]
         tags = list(d.get("tags") or [])
         items.append(
             {
@@ -419,6 +425,7 @@ def parse_line_disruptions(bulk: dict[str, Any], line_id: str, now: datetime) ->
                 "ascenseur": "Ascenseur" in tags,
                 "debut": b,
                 "fin": e,
+                "periodes": periodes,
                 "en_cours": current is not None,
                 "arrets": sorted(stops.get(did, ())),
                 "maj": parse_navitia_dt(d.get("lastUpdate")),
