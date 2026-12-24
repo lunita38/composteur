@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+**Le moment de la journée dans les mini-calendriers des travaux.** Chaque jour de travaux se distingue : case pleine = toute la journée, case rayée = nuit ou soir (de 18 h à 6 h), demi-case = en journée (6 h à 18 h). Une pastille d'horaire s'ajoute en tête : « Toute la journée », « 🌙 22h → 5h » ou « ☀️ 9h → 17h ». Une nuit qui finit avant 6 h compte sur le jour de départ. Les horaires viennent des périodes données par l'API : des travaux annoncés en une seule longue période, avec l'horaire seulement dans le texte, restent en case pleine.
+
 ## 1.6.0
 
 **Calendrier des travaux dans la carte `composteur-travaux-card`.** Chaque travaux ou perturbation (en cours ou prévu) a son mini-calendrier du mois : jours concernés en couleur de gravité, week-ends grisés, aujourd'hui entouré, avec « N j semaine / N j week-end ». Si les travaux chevauchent deux mois, les deux s'affichent côte à côte. L'intégration expose maintenant toutes les périodes non terminées (attribut `periodes` de chaque perturbation) : des travaux « chaque week-end » ou « de nuit » montrent leurs jours exacts. Les attributs `debut` et `fin` ne changent pas.
