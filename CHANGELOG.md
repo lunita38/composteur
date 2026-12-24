@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir (numéro à donner)
+## 1.6.1
 
 **Le moment de la journée dans les mini-calendriers des travaux.** Chaque jour de travaux se distingue : case pleine = toute la journée, case rayée = nuit ou soir (de 18 h à 6 h), demi-case = en journée (6 h à 18 h). Une pastille d'horaire s'ajoute en tête : « Toute la journée », « 🌙 22h → 5h » ou « ☀️ 9h → 17h ». Une nuit qui finit avant 6 h compte sur le jour de départ. Les horaires viennent des périodes données par l'API : des travaux annoncés en une seule longue période, avec l'horaire seulement dans le texte, restent en case pleine.
 

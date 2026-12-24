@@ -2,9 +2,9 @@
 
 Composteur réunit dans Home Assistant les départs, les trajets et l'info trafic des transports en commun : **Île-de-France Mobilités** (temps réel, info trafic) et **SNCF** (trajets et gares partout en France, avec la voie).
 
-## Dernière version : 1.6.0
+## Dernière version : 1.6.1
 
-**Calendrier des travaux.** Dans la carte `composteur-travaux-card`, chaque travaux (en cours ou prévu) a son mini-calendrier du mois : jours concernés en couleur, week-ends grisés, aujourd'hui entouré, avec « N j semaine / N j week-end ». L'intégration expose toutes les périodes de chaque perturbation (attribut `periodes`), donc des travaux « chaque week-end » ou « de nuit » montrent leurs jours exacts. Le détail est dans le [CHANGELOG](CHANGELOG.md).
+**Le moment de la journée dans les mini-calendriers des travaux.** Case pleine = toute la journée, case rayée = nuit ou soir, demi-case = en journée, avec une pastille d'horaire (« 🌙 22h → 5h », « ☀️ 9h → 17h »). Seule la carte change : il suffit de « Réinitialiser le cache du frontend ». Le détail est dans le [CHANGELOG](CHANGELOG.md).
 
 ## Installation
 
