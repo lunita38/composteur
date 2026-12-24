@@ -2229,20 +2229,48 @@ function traficHtml(hass, cfg) {
   // Calendrier : jours concernés par les périodes (une nuit qui finit avant 6 h ne compte pas le lendemain)
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const dayKey = t => t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate();
+  // Par jour : minutes de nuit (0-6 h et 18-24 h), minutes de journée (6-18 h) et plages horaires
+  const hmTxt = (h, m) => h >= 24 ? 'minuit' : `${h}h${m ? pad(m) : ''}`;
   const workDays = periods => {
     const set = new Map();
-    periods.forEach(q => {
-      const last = new Date(q.e.getFullYear(), q.e.getMonth(), q.e.getDate());
-      const startDay = new Date(q.b.getFullYear(), q.b.getMonth(), q.b.getDate());
-      for (let t = startDay; t <= last; t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1)) {
-        if (t > startDay && +t === +last && q.e.getHours() < 6) continue;
-        set.set(dayKey(t), new Date(t));
+    const add = (t, from, to, ivB, ivE) => {
+      const k = dayKey(t);
+      const e = set.get(k) || { date: new Date(t.getFullYear(), t.getMonth(), t.getDate()), night: 0, day: 0, ivs: [] };
+      for (let m = from; m < to; m++) {
+        const h = Math.floor(m / 60);
+        if (h >= 6 && h < 18) e.day++; else e.night++;
       }
+      e.ivs.push(`${hmTxt(Math.floor(ivB / 60), ivB % 60)} → ${hmTxt(Math.floor(ivE / 60), ivE % 60)}`);
+      set.set(k, e);
+    };
+    periods.forEach(q => {
+      const dayOf = t => new Date(t.getFullYear(), t.getMonth(), t.getDate());
+      const startDay = dayOf(q.b), last = dayOf(q.e);
+      const mins = t => t.getHours() * 60 + t.getMinutes();
+      const nextDay = new Date(startDay.getFullYear(), startDay.getMonth(), startDay.getDate() + 1);
+      if (+last === +nextDay && q.e.getHours() < 6) {
+        // une nuit : comptée sur le jour de départ
+        add(startDay, mins(q.b), 1440, mins(q.b), mins(q.e));
+        const e = set.get(dayKey(startDay));
+        e.night += mins(q.e);
+        return;
+      }
+      for (let t = startDay; t <= last; t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1)) {
+        const from = +t === +startDay ? mins(q.b) : 0;
+        const to = +t === +last ? mins(q.e) : 1440;
+        if (to <= from) continue;
+        add(t, from, to, from, to);
+      }
+    });
+    set.forEach(e => {
+      const total = e.night + e.day;
+      e.kind = total >= 20 * 60 ? 'full' : (e.day === 0 ? 'night' : (e.night === 0 ? 'day' : (e.night > e.day ? 'night' : 'day')));
     });
     return set;
   };
   const calHtml = (days, color) => {
-    const list = [...days.values()].sort((x, y) => x - y);
+    const entries = [...days.values()].sort((x, y) => x.date - y.date);
+    const list = entries.map(e => e.date);
     const we = list.filter(t => t.getDay() === 0 || t.getDay() === 6).length;
     const mois = [];
     list.forEach(t => { const k = t.getFullYear() * 12 + t.getMonth(); if (mois.indexOf(k) < 0) mois.push(k); });
@@ -2259,17 +2287,28 @@ function traficHtml(hass, cfg) {
       for (let i = 0; i < off; i++) h += '<i></i>';
       for (let d = 1; d <= n; d++) {
         const t = new Date(y, m, d), key = dayKey(t);
-        const wk = t.getDay() === 0 || t.getDay() === 6, on = days.has(key);
-        const bg = on ? `background:${color};color:#fff;font-weight:700;` : (wk ? 'background:#e0e0e0;' : '');
+        const wk = t.getDay() === 0 || t.getDay() === 6, ent = days.get(key), on = !!ent;
+        let bg = wk ? 'background:#e0e0e0;' : '';
+        if (on && ent.kind === 'full') bg = `background:${color};color:#fff;font-weight:700;`;
+        else if (on && ent.kind === 'night') bg = `background:repeating-linear-gradient(135deg,${color},${color} 3px,color-mix(in srgb,${color} 30%,transparent) 3px,color-mix(in srgb,${color} 30%,transparent) 6px);color:#fff;font-weight:700;text-shadow:0 0 3px rgba(0,0,0,.65);`;
+        else if (on) bg = `background:linear-gradient(${color},${color}) center/100% 50% no-repeat,color-mix(in srgb,${color} 22%,transparent);color:#fff;font-weight:700;text-shadow:0 0 3px rgba(0,0,0,.5);`;
         const td = key === todayKey ? 'outline:2px solid #1d1d1b;outline-offset:-2px;' : '';
         h += `<i style="font-style:normal;height:${cs}px;display:flex;align-items:center;justify-content:center;font-size:11px;border-radius:5px;${bg}${td}">${d}</i>`;
       }
       return h + '</div></div>';
     };
+    const common = k => { const c = {}; entries.filter(e => e.kind === k).forEach(e => { const v = e.ivs[0]; c[v] = (c[v] || 0) + 1; }); return Object.keys(c).sort((x, y) => c[y] - c[x])[0]; };
+    const kinds = ['full', 'night', 'day'].filter(k => entries.some(e => e.kind === k));
+    const partial = kinds.some(k => k !== 'full');
+    const horaire = kinds.map(k => k === 'full' ? (kinds.length > 1 ? 'Journée entière' : 'Toute la journée') : (k === 'night' ? '🌙 ' : '☀️ ') + common(k)).join(' · ');
     let h = `<div style="display:flex;flex-wrap:wrap;gap:5px;font-size:12px;margin:8px 0 4px">`
+      + `<span style="background:${color};color:#fff;border-radius:10px;padding:1px 9px;font-weight:700">${horaire}</span>`
       + `<span style="background:#e8eaf6;color:#003d8f;border-radius:10px;padding:1px 9px;font-weight:700">${list.length - we} j semaine</span>`
       + `<span style="background:${we ? color : '#e8eaf6'};color:${we ? '#fff' : '#003d8f'};border-radius:10px;padding:1px 9px;font-weight:700">${we} j week-end</span></div>`;
     h += `<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">${shown.map(grid).join('')}</div>`;
+    if (partial) {
+      h += `<div style="font-size:11px;color:#6b6b6b;margin-top:6px;text-align:center">plein = toute la journée · rayé = nuit / soir · demi-case = en journée</div>`;
+    }
     if (mois.length > shown.length) {
       h += `<div style="font-size:12px;color:#6b6b6b;margin-top:4px;text-align:center">puis ${mois.slice(2).map(k => MOIS[k % 12]).join(', ')}…</div>`;
     }
