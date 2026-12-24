@@ -2209,7 +2209,7 @@ function traficHtml(hass, cfg) {
       tags: p.tags || [],
       cause: /travaux|works/i.test(String(p.cause)) ? 'travaux' : 'perturbation',
       severity: SEV[p.severite] || SEV.DISTURBED,
-      application_periods: [{ begin: stripIso(p.debut), end: stripIso(p.fin) }],
+      application_periods: (Array.isArray(p.periodes) && p.periodes.length ? p.periodes : [{ debut: p.debut, fin: p.fin }]).map(q => ({ begin: stripIso(q.debut), end: stripIso(q.fin) })),
       updated_at: stripIso(p.maj),
       messages: [{ text: p.titre || '', channel: { types: ['title'] } }, { text: p.message || '', channel: { types: ['web'] } }],
       impacted_objects: (p.arrets || []).map(n => ({ pt_object: { id: n, name: n } }))
@@ -2225,6 +2225,56 @@ function traficHtml(hass, cfg) {
 
   // Mémoire des noms de ligne pour les capteurs sans cache
   window.__msgLabel = window.__msgLabel || {};
+
+  // Calendrier : jours concernés par les périodes (une nuit qui finit avant 6 h ne compte pas le lendemain)
+  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const dayKey = t => t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate();
+  const workDays = periods => {
+    const set = new Map();
+    periods.forEach(q => {
+      const last = new Date(q.e.getFullYear(), q.e.getMonth(), q.e.getDate());
+      const startDay = new Date(q.b.getFullYear(), q.b.getMonth(), q.b.getDate());
+      for (let t = startDay; t <= last; t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1)) {
+        if (t > startDay && +t === +last && q.e.getHours() < 6) continue;
+        set.set(dayKey(t), new Date(t));
+      }
+    });
+    return set;
+  };
+  const calHtml = (days, color) => {
+    const list = [...days.values()].sort((x, y) => x - y);
+    const we = list.filter(t => t.getDay() === 0 || t.getDay() === 6).length;
+    const mois = [];
+    list.forEach(t => { const k = t.getFullYear() * 12 + t.getMonth(); if (mois.indexOf(k) < 0) mois.push(k); });
+    const shown = mois.slice(0, 2);
+    const cs = shown.length > 1 ? 20 : 26;
+    const todayKey = dayKey(now);
+    const grid = k => {
+      const y = Math.floor(k / 12), m = k % 12;
+      const off = (new Date(y, m, 1).getDay() + 6) % 7;
+      const n = new Date(y, m + 1, 0).getDate();
+      let h = `<div style="flex:0 0 auto"><div style="font-size:12px;font-weight:700;color:#6b6b6b;margin:2px 0 3px">${MOIS[m].charAt(0).toUpperCase() + MOIS[m].slice(1)} ${y}</div>`
+        + `<div style="display:grid;grid-template-columns:repeat(7,${cs}px);gap:2px">`;
+      'LMMJVSD'.split('').forEach((l, i) => { h += `<i style="font-style:normal;height:14px;font-size:10px;font-weight:700;text-align:center;color:${i > 4 ? '#1d1d1b' : '#6b6b6b'}">${l}</i>`; });
+      for (let i = 0; i < off; i++) h += '<i></i>';
+      for (let d = 1; d <= n; d++) {
+        const t = new Date(y, m, d), key = dayKey(t);
+        const wk = t.getDay() === 0 || t.getDay() === 6, on = days.has(key);
+        const bg = on ? `background:${color};color:#fff;font-weight:700;` : (wk ? 'background:#e0e0e0;' : '');
+        const td = key === todayKey ? 'outline:2px solid #1d1d1b;outline-offset:-2px;' : '';
+        h += `<i style="font-style:normal;height:${cs}px;display:flex;align-items:center;justify-content:center;font-size:11px;border-radius:5px;${bg}${td}">${d}</i>`;
+      }
+      return h + '</div></div>';
+    };
+    let h = `<div style="display:flex;flex-wrap:wrap;gap:5px;font-size:12px;margin:8px 0 4px">`
+      + `<span style="background:#e8eaf6;color:#003d8f;border-radius:10px;padding:1px 9px;font-weight:700">${list.length - we} j semaine</span>`
+      + `<span style="background:${we ? color : '#e8eaf6'};color:${we ? '#fff' : '#003d8f'};border-radius:10px;padding:1px 9px;font-weight:700">${we} j week-end</span></div>`;
+    h += `<div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap">${shown.map(grid).join('')}</div>`;
+    if (mois.length > shown.length) {
+      h += `<div style="font-size:12px;color:#6b6b6b;margin-top:4px;text-align:center">puis ${mois.slice(2).map(k => MOIS[k % 12]).join(', ')}…</div>`;
+    }
+    return h;
+  };
 
   const groups = {};
   const calm = [];
@@ -2267,10 +2317,11 @@ function traficHtml(hass, cfg) {
     let count = 0;
     a.disruptions.forEach(d => {
       if ((d.tags || []).includes('Ascenseur')) return;
-      const ap = (d.application_periods || [])[0] || {};
-      const b = parse(ap.begin);
-      const e = parse(ap.end);
-      if (!b || !e || e < now) return;
+      const periods = (d.application_periods || []).map(q => ({ b: parse(q.begin), e: parse(q.end) }))
+        .filter(q => q.b && q.e && q.e >= now).sort((x, y) => x.b - y.b);
+      if (!periods.length) return;
+      const b = periods[0].b;
+      const e = periods.reduce((m, q) => q.e > m ? q.e : m, periods[0].e);
       const upcoming = b > now;
       if (upcoming && (b - now) > UPCOMING_DAYS * 864e5) return;
       const msgs = d.messages || [];
@@ -2288,7 +2339,7 @@ function traficHtml(hass, cfg) {
       });
       groups[line.key] = groups[line.key] || { line: line, rows: [] };
       groups[line.key].rows.push({
-        d: d, b: b, e: e, upcoming: upcoming,
+        d: d, b: b, e: e, upcoming: upcoming, periods: periods,
         title: esc(rawTitle), body: esc(body), stops: stops,
         upd: parse(d.updated_at)
       });
@@ -2342,14 +2393,15 @@ function traficHtml(hass, cfg) {
         out += `<span style="background:${border};color:#fff;border-radius:10px;padding:1px 9px;font-weight:700">${esc(cap(sev.name || ''))}</span>`;
         if (r.upcoming) out += `<span style="background:#003d8f;color:#fff;border-radius:10px;padding:1px 9px;font-weight:700">Prévu</span>`;
         out += `</div>`;
-        if (r.body) out += `<div style="font-size:13px;white-space:pre-line;overflow-wrap:anywhere">${r.body}</div>`;
+        out += calHtml(workDays(r.periods), border);
+        if (r.body) out += `<div style="font-size:13px;white-space:pre-line;overflow-wrap:anywhere;margin-top:8px">${r.body}</div>`;
         if (r.stops.length) {
           out += `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px">`
             + r.stops.slice(0, 6).map(n => `<span style="background:#fff;border:1px solid #cfd8dc;color:#37474f;border-radius:10px;padding:0 8px;font-size:12px">📍 ${esc(n)}</span>`).join('')
             + (r.stops.length > 6 ? `<span style="font-size:12px;color:#6b6b6b;padding:0 4px">+${r.stops.length - 6}</span>` : '')
             + `</div>`;
         }
-        out += `<div style="margin-top:8px;font-size:12px;color:#6b6b6b">Du ${dmy(r.b)} au ${dmy(r.e)} · <b>${when}</b>${r.upd ? ` · mis à jour le ${dmy(r.upd)} à ${hm(r.upd)}` : ''}</div>`;
+        out += `<div style="margin-top:8px;font-size:12px;color:#6b6b6b">Du ${dmy(r.b)} au ${dmy(r.e)}${r.periods.length > 1 ? ` · ${r.periods.length} périodes` : ''} · <b>${when}</b>${r.upd ? ` · mis à jour le ${dmy(r.upd)} à ${hm(r.upd)}` : ''}</div>`;
         if (!r.upcoming) {
           out += `<div style="background:#e0e0e0;border-radius:4px;height:6px;overflow:hidden;margin-top:4px"><div style="width:${pct}%;height:6px;background:${border}"></div></div>`;
         }
