@@ -3065,6 +3065,271 @@ class GaresEditor extends CompEditor {
   }
 }
 
+/* --- Menu transports (tuiles de navigation résumées + tuiles d'actualisation) ---------------- */
+
+const MENU_TYPES = {
+  ascenseurs: { icon: "🛗", nom: "Ascenseurs en panne", couleur: "#00A88F, #00725f" },
+  travaux: { icon: "🚧", nom: "Travaux et déviations", couleur: "#EF662F, #b8431a" },
+  departs: { icon: "🚉", nom: "Départs", couleur: "#CE0033, #8f0024" },
+  gares: { icon: "🏢", nom: "Gares", couleur: "#1e4278, #0f2447" },
+  trajets: { icon: "🚆", nom: "Trajets", couleur: "#6c3fa0, #46276d" },
+  ligne: { icon: "🚌", nom: "Ligne", couleur: "#DC9600, #9a6900" },
+};
+const MENU_MAJ = {
+  idfm: (s) => String(s.attributes.source || "").startsWith("idfm"),
+  trains: (s) => /^sensor\.prochain_train_/.test(s.entity_id),
+  departs: (s) => /^sensor\.prochain_depart_sncf_/.test(s.entity_id),
+};
+const MENU_URBAIN = /rer|transilien|m[ée]tro|tram|bus/i;
+const degrade = (couleur, defaut) => {
+  const c = String(couleur || defaut || "");
+  const parts = c.split(",").map((x) => x.trim()).filter(Boolean);
+  const [a, b] = parts.length > 1 ? parts : [parts[0] || "#1e4278", parts[0] || "#1e4278"];
+  return `linear-gradient(135deg, ${a}, ${b})`;
+};
+
+class ComposteurMenuCard extends CompCard {
+  setConfig(config) {
+    super.setConfig({ tiles: [], refresh: [], ...config });
+  }
+
+  /** Capteurs lus par les tuiles : leur changement redessine la carte (plus la minute, pour les comptes à rebours). */
+  signature() {
+    if (!this._hass) return null;
+    const re = /^sensor\.(ascenseurs_en_panne_|info_trafic_|prochain_depart_sncf_|prochain_train_)/;
+    const ids = Object.values(this._hass.states).filter(
+      (s) => re.test(s.entity_id) || Array.isArray(s.attributes.ascenseurs) || s.attributes.source
+    );
+    return ids.map((s) => `${s.entity_id}:${s.state}:${s.last_updated}`).join("|") + "|" + Math.floor(Date.now() / 60000);
+  }
+
+  capteurs(filtre) {
+    return Object.values(this._hass.states).filter((s) => s.entity_id.startsWith("sensor.") && filtre(s));
+  }
+
+  boite(icone, titre, sous, badge) {
+    return `<span class="m-fond">${esc(icone)}</span>
+      <div class="m-haut"><span class="m-ic">${esc(icone)}</span>${badge ? `<span class="m-badge">${esc(badge)}</span>` : ""}</div>
+      <div class="m-bas"><div class="m-titre">${esc(titre)}</div><div class="m-sous">${sous}</div></div>`;
+  }
+
+  /** Résumé d'une tuile : [sous-titre en HTML, pastille]. */
+  resume(t) {
+    const maintenant = new Date();
+    const hhmm = (d) => d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+    if (t.type === "ascenseurs") {
+      const vus = {};
+      this.capteurs((s) => s.entity_id.startsWith("sensor.ascenseurs_en_panne_")).forEach((s) =>
+        (s.attributes.pannes || []).forEach((p) => {
+          const k = `${p.station}|${p.emplacement}`;
+          const d = new Date(p.debut).getTime();
+          const v = isNaN(d) ? maintenant.getTime() : d;
+          vus[k] = vus[k] ? Math.min(vus[k], v) : v;
+        })
+      );
+      const cles = Object.keys(vus);
+      const vieux = cles.reduce((m, k) => Math.max(m, Math.floor((maintenant - vus[k]) / 864e5)), 0);
+      return [cles.length ? `Plus ancienne : ${vieux} j` : "Aucune panne", cles.length ? String(cles.length) : "✓"];
+    }
+    if (t.type === "travaux") {
+      const vus = {};
+      let cours = 0;
+      let avenir = 0;
+      this.capteurs((s) => s.entity_id.startsWith("sensor.info_trafic_")).forEach((s) =>
+        (s.attributes.perturbations || []).forEach((p) => {
+          if (p.ascenseur) return;
+          const k = `${p.titre || ""}|${p.message || ""}`;
+          if (vus[k]) return;
+          vus[k] = 1;
+          if (p.en_cours) cours++;
+          else avenir++;
+        })
+      );
+      const n = cours + avenir;
+      return [n ? `${cours} en cours<br>${avenir} à venir` : "Rien à signaler", n ? String(n) : "✓"];
+    }
+    if (t.type === "departs") {
+      const lignes = [];
+      this.capteurs((s) => s.entity_id.startsWith("sensor.prochain_depart_sncf_")).forEach((s) => {
+        const nom = (s.attributes.friendly_name || s.entity_id).replace(/\s*Prochain départ.*$/i, "").replace(/^Paris\s+(Gare\s+)?(de\s+)?/i, "");
+        const d = (s.attributes.departs || []).find(
+          (x) => !MENU_URBAIN.test(String(x.mode || "")) && !MENU_URBAIN.test(String(x.reseau || "")) && new Date(x.depart).getTime() >= maintenant.getTime() - 30000
+        );
+        if (d) lignes.push({ nom, dep: new Date(d.depart), voie: d.voie });
+      });
+      lignes.sort((a, b) => a.dep - b.dep);
+      return [
+        lignes.length
+          ? lignes.map((r) => `${esc(r.nom)} ${hhmm(r.dep)}${r.voie && !/^(unknown|n\/a|-)$/i.test(String(r.voie)) ? " voie " + esc(r.voie) : ""}`).join("<br>")
+          : "Aucun train annoncé",
+        lignes.length ? attente(lignes[0].dep.toISOString()) : "",
+      ];
+    }
+    if (t.type === "gares") {
+      let n = 0;
+      let total = 0;
+      this.capteurs((s) => Array.isArray(s.attributes.ascenseurs)).forEach((s) => {
+        total++;
+        n += s.attributes.ascenseurs.filter((e) => e.etat && !["OK", "INCONNU"].includes(e.etat)).length;
+      });
+      return [!total ? "Aucune gare" : n ? `${n} équipement${n > 1 ? "s" : ""} en panne<br>${total} gares` : `Tout fonctionne<br>${total} gares`, n ? String(n) : "✓"];
+    }
+    if (t.type === "trajets") {
+      const routes = {};
+      this.capteurs((s) => /^sensor\.prochain_train_/.test(s.entity_id) && Array.isArray(s.attributes.trains)).forEach((s) => {
+        const tr = s.attributes.trains.find((x) => new Date(x.depart).getTime() >= maintenant.getTime() - 60000);
+        if (!tr) return;
+        const nom = (s.attributes.friendly_name || s.entity_id).replace(/\s*Prochain train$/i, "");
+        routes[nom] = { dep: new Date(tr.depart), retard: Number(tr.retard || 0) };
+      });
+      const noms = Object.keys(routes).sort((x, y) => routes[x].dep - routes[y].dep);
+      if (!noms.length) return ["Aucun train à venir", ""];
+      return [
+        noms
+          .map((n) => {
+            const dest = (n.replace(/\s*\([^)]*\)/g, "").split("→")[1] || "").trim().split(" ")[0];
+            const r = routes[n];
+            return `→ ${esc(dest)} ${hhmm(r.dep)}${r.retard > 0 ? " ⚠️+" + r.retard : ""}`;
+          })
+          .join("<br>"),
+        attente(routes[noms[0]].dep.toISOString()),
+      ];
+    }
+    if (t.type === "ligne") {
+      const s = this.etat(t.entity);
+      if (!s) return ["Capteur introuvable", ""];
+      const n = (s.attributes.perturbations || []).filter((p) => p.en_cours && !p.ascenseur).length;
+      return [n ? `🚧 ${n} chantier${n > 1 ? "s" : ""}<br>${esc(s.state)}` : esc(s.state), ""];
+    }
+    return [esc(t.subtitle || ""), ""];
+  }
+
+  tuile(t) {
+    const type = MENU_TYPES[t.type] ? t.type : "ligne";
+    const def = MENU_TYPES[type];
+    const [sous, badge] = this.resume({ ...t, type });
+    return `<div class="m-tuile" data-path="${esc(t.path || "")}" style="background:${degrade(t.color, def.couleur)};${t.path ? "cursor:pointer" : ""}">
+      ${this.boite(t.icon || def.icon, t.name || def.nom, sous, badge)}</div>`;
+  }
+
+  actualiser(r) {
+    let ts = 0;
+    const f = MENU_MAJ[r.maj];
+    if (f) {
+      this.capteurs(f).forEach((s) => {
+        const m = new Date(s.attributes.maj || s.last_updated).getTime();
+        if (!isNaN(m)) ts = Math.max(ts, m);
+      });
+    }
+    const c = r.color || "#00A88F";
+    return `<div class="m-maj" data-boutons="${esc((r.buttons || []).join(","))}" style="border-left-color:${esc(c)};background:color-mix(in srgb, ${esc(c)} 15%, transparent)">
+      <div class="m-maj-h"><span style="font-size:18px;line-height:1">${esc(r.icon || "🔄")}</span><span class="m-maj-n">${esc(r.name || "Source")}</span></div>
+      <div class="m-maj-s">${esc(r.subtitle || "")}</div>
+      <div class="m-maj-t">↻ ${esc(heureOuDate(ts))}</div></div>`;
+  }
+
+  render() {
+    if (!this._hass || !this._config) return;
+    const c = this._config;
+    const banniere = c.title
+      ? `<div class="m-ban" style="background:${esc(c.banner_color || "#00A88F")}"><div class="m-ban-t">${esc(c.icon || "🚇")} ${esc(c.title)}</div>${c.subtitle ? `<div class="m-ban-s">${esc(c.subtitle)}</div>` : ""}</div>` : "";
+    const colonnes = Math.max(1, Math.min(6, Number(c.columns) || 3));
+    const maj = (c.refresh || []).length ? `<div class="m-grille" style="grid-template-columns:repeat(${colonnes}, minmax(0, 1fr))">${c.refresh.map((r) => this.actualiser(r)).join("")}</div>` : "";
+    const tuiles = (c.tiles || []).length ? `<div class="m-grille" style="grid-template-columns:repeat(${colonnes}, minmax(0, 1fr))">${c.tiles.map((t) => this.tuile(t)).join("")}</div>` : `<div class="vide">Ajoute des tuiles dans l'éditeur de la carte.</div>`;
+    this.innerHTML = `<div class="m-racine">${banniere}${maj}${tuiles}</div><style>${this.constructor.styles}</style>`;
+
+    this.querySelectorAll(".m-tuile").forEach((el) =>
+      el.addEventListener("click", () => {
+        const path = el.dataset.path;
+        if (!path) return;
+        history.pushState(null, "", path);
+        window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true }));
+      })
+    );
+    this.querySelectorAll(".m-maj").forEach((el) =>
+      el.addEventListener("click", () => {
+        const ids = (el.dataset.boutons || "").split(",").filter(Boolean);
+        if (ids.length) this._hass.callService("button", "press", { entity_id: ids });
+      })
+    );
+  }
+
+  getCardSize() {
+    return 2 + Math.ceil((this._config?.tiles || []).length / 3) * 2;
+  }
+
+  static getConfigElement() {
+    return document.createElement("composteur-menu-card-editor");
+  }
+
+  static getStubConfig() {
+    return { title: "Transports", tiles: [{ type: "ascenseurs" }, { type: "travaux" }, { type: "departs" }] };
+  }
+
+  static get styles() {
+    return `
+      .m-racine { display: flex; flex-direction: column; gap: 8px; font-family: Arial, Helvetica, sans-serif; }
+      .m-ban { border-radius: 14px; color: #fff; padding: 12px 16px; }
+      .m-ban-t { font-size: 20px; font-weight: 700; letter-spacing: .3px; }
+      .m-ban-s { font-size: 12px; opacity: .92; margin-top: 2px; }
+      .m-grille { display: grid; gap: 8px; }
+      .m-tuile { position: relative; overflow: hidden; box-sizing: border-box; min-height: 112px; border-radius: 14px; color: #fff;
+        box-shadow: 0 2px 6px rgba(0,0,0,.28); padding: 10px 9px 9px; display: flex; flex-direction: column; justify-content: space-between; }
+      .m-fond { position: absolute; right: -6px; bottom: -12px; font-size: 62px; line-height: 1; opacity: .13; }
+      .m-haut { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; position: relative; }
+      .m-ic { font-size: 24px; line-height: 1; }
+      .m-badge { background: rgba(255,255,255,.26); border-radius: 10px; padding: 1px 7px; font-weight: 700; font-size: 11px; white-space: nowrap; }
+      .m-bas { position: relative; }
+      .m-titre { font-weight: 700; font-size: 13px; line-height: 1.2; margin-top: 6px; }
+      .m-sous { font-size: 11px; opacity: .93; margin-top: 3px; line-height: 1.3; overflow-wrap: anywhere; }
+      .m-maj { cursor: pointer; box-sizing: border-box; min-height: 84px; display: flex; flex-direction: column; justify-content: space-between; gap: 3px;
+        padding: 8px 9px; border-left: 5px solid; border-radius: 10px; color: var(--primary-text-color); }
+      .m-maj-h { display: flex; align-items: center; gap: 6px; }
+      .m-maj-n { font-weight: 700; font-size: 12px; line-height: 1.15; }
+      .m-maj-s { font-size: 10px; color: var(--secondary-text-color); line-height: 1.2; }
+      .m-maj-t { font-size: 11px; font-weight: 700; }
+      .vide { padding: 14px; border-radius: 10px; font-size: 13px; color: var(--secondary-text-color); background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+    `;
+  }
+}
+
+class MenuEditor extends CompEditor {
+  static get schema() {
+    return [
+      { type: "grid", name: "", schema: [
+        { name: "title", selector: { text: {} } },
+        { name: "icon", selector: { text: {} } },
+      ] },
+      { name: "subtitle", selector: { text: {} } },
+      { type: "grid", name: "", schema: [
+        { name: "banner_color", selector: { text: {} } },
+        { name: "columns", selector: { number: { min: 1, max: 6, mode: "box" } } },
+      ] },
+      { name: "refresh", selector: { object: { multiple: true, label_field: "name", fields: {
+        name: { label: "Nom", selector: { text: {} } },
+        icon: { label: "Emoji", selector: { text: {} } },
+        subtitle: { label: "Sous-titre", selector: { text: {} } },
+        color: { label: "Couleur (#rrggbb)", selector: { text: {} } },
+        maj: { label: "Source de l'heure", selector: { select: { options: [
+          { value: "idfm", label: "IDF Mobilités" }, { value: "trains", label: "Trajets SNCF" }, { value: "departs", label: "Grandes lignes" } ] } } },
+        buttons: { label: "Boutons actualiser", selector: { entity: { domain: "button", multiple: true } } },
+      } } } },
+      { name: "tiles", selector: { object: { multiple: true, label_field: "name", fields: {
+        type: { label: "Type", selector: { select: { options: [
+          { value: "ascenseurs", label: "Ascenseurs en panne" }, { value: "travaux", label: "Travaux et déviations" },
+          { value: "departs", label: "Prochains départs" }, { value: "gares", label: "Gares" },
+          { value: "trajets", label: "Trajets SNCF" }, { value: "ligne", label: "Une ligne (capteur info trafic)" } ] } } },
+        name: { label: "Nom (facultatif)", selector: { text: {} } },
+        icon: { label: "Emoji (facultatif)", selector: { text: {} } },
+        path: { label: "Lien (ex. /lovelace-absence/tgv)", selector: { text: {} } },
+        color: { label: "Dégradé (ex. #00A88F, #00725f)", selector: { text: {} } },
+        entity: { label: "Capteur (type Une ligne)", selector: { entity: { domain: "sensor", integration: MCC } } },
+      } } } },
+    ];
+  }
+}
+Object.assign(LIBELLES, { refresh: "Tuiles d'actualisation", banner_color: "Couleur du bandeau (#rrggbb)", columns: "Colonnes" });
+
 /* --- Enregistrement ------------------------------------------------------ */
 
 const CARTES = [
@@ -3079,6 +3344,7 @@ const CARTES = [
   ["composteur-travaux-card", ComposteurTravauxCard, TravauxEditor, "Composteur · Travaux et déviations", "Travaux et perturbations en cours ou prévus sur tes lignes."],
   ["composteur-ascenseurs-card", ComposteurAscenseursCard, AscenseursEditor, "Composteur · Ascenseurs", "Ascenseurs en panne par gare, ou leur ancienneté."],
   ["composteur-accueil-card", ComposteurAccueilCard, AccueilEditor, "Composteur · Accueil", "Tuiles de navigation vers tes vues transports."],
+  ["composteur-menu-card", ComposteurMenuCard, MenuEditor, "Composteur · Menu transports", "Menu de tuiles résumées (ascenseurs, travaux, départs, gares, trajets, lignes) et tuiles d'actualisation."],
 ];
 
 for (const [nom, carte, editeur, titre, description] of CARTES) {

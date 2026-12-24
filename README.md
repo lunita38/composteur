@@ -64,6 +64,7 @@ Les cartes sont servies par l'intégration : rien à ajouter dans les ressources
 | `composteur-gares-card` | Résumé de toutes tes gares : pannes d'ascenseurs, horaire du jour, propreté, services (détail au toucher) |
 | `composteur-sources-card` | Une tuile par source, appui = actualiser |
 | `composteur-accueil-card` | Tuiles de navigation vers les vues, avec un sous-titre (prochain départ, état d'une ligne) |
+| `composteur-menu-card` | Menu transports : tuiles résumées (ascenseurs, travaux, départs, gares, trajets, une ligne) et tuiles d'actualisation, réglables par formulaire |
 
 ## Options
 
