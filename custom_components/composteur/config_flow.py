@@ -556,7 +556,7 @@ class TrajetSncfFlow(ConfigSubentryFlow):
                     vol.Required(CONF_START, default="06:00:00"): TimeSelector(),
                     vol.Required(CONF_END, default="23:00:00"): TimeSelector(),
                     vol.Required(CONF_COUNT, default=10): NumberSelector(
-                        NumberSelectorConfig(min=1, max=20, step=1, mode=NumberSelectorMode.BOX)
+                        NumberSelectorConfig(min=1, max=10, step=1, mode=NumberSelectorMode.BOX)
                     ),
                     vol.Optional("retour", default=False): BooleanSelector(),
                 }

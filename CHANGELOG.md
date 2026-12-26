@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.3
+
+**Trajets SNCF : créneaux qui passent minuit, et suivi des intégrations d'origine.** Correctifs repris de SNCF API HA 2.2.5.
+
+- Un créneau comme 22:00 → 02:00 cherchait les trains du mauvais jour (demain au lieu de ce soir) et ne montrait rien après minuit. Il vise maintenant le bon créneau, y compris après minuit.
+- Le nombre de trains d'un trajet est limité à 10 dans le formulaire (les trajets existants ne changent pas).
+- Le README note désormais la version d'origine comparée de chaque intégration qui a inspiré Composteur.
+
 ## 1.6.2
 
 **Nouvelle carte `composteur-menu-card` : le menu « Transports parisiens ».** Bandeau, tuiles d'actualisation (IDF Mobilités, trajets SNCF, grandes lignes) et tuiles résumées (ascenseurs en panne, travaux et déviations, prochains départs, gares, trajets, une ligne au choix). Tout se règle dans le formulaire : type, nom, emoji, lien, dégradé, capteur.

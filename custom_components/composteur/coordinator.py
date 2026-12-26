@@ -69,6 +69,22 @@ def _parse_time(value: str | None, default: str) -> time:
         return time.fromisoformat(default)
 
 
+def _creneau(now: datetime, start: time, end: time) -> tuple[datetime, datetime]:
+    """Début et fin du créneau d'un trajet : aujourd'hui, demain s'il est fini, hier s'il passe minuit."""
+    begin = datetime.combine(now.date(), start)
+    limit = datetime.combine(now.date(), end)
+    if limit <= begin:
+        # Créneau qui passe minuit (ex. 22:00 → 02:00) : après minuit on est encore dans celui d'hier.
+        if now <= limit:
+            begin -= timedelta(days=1)
+        else:
+            limit += timedelta(days=1)
+    elif now > limit:
+        begin += timedelta(days=1)
+        limit += timedelta(days=1)
+    return begin, limit
+
+
 class ComposteurCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
     """Base : garde la dernière réponse valide de chaque sous-entrée.
 
@@ -332,12 +348,8 @@ class SncfCoordinator(ComposteurCoordinator):
         """Trains du créneau : aujourd'hui si le créneau n'est pas fini, sinon demain."""
         start = _parse_time(sub.data.get(CONF_START), "00:00:00")
         end = _parse_time(sub.data.get(CONF_END), "23:59:59")
-        day = now.date()
-        if now.time() > end:
-            day += timedelta(days=1)
-        begin = datetime.combine(day, start)
+        begin, limit = _creneau(now, start, end)
         when = max(begin, now - timedelta(minutes=10))
-        limit = datetime.combine(day, end)
         trains = await self.client.journeys(
             sub.data[CONF_FROM], sub.data[CONF_TO], when, int(sub.data.get(CONF_COUNT, 10))
         )

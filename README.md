@@ -82,3 +82,13 @@ Composteur remplace et s'inspire de deux intégrations existantes, qui ont montr
 - **[SNCF API HA](https://github.com/Master13011/SNCF-API-HA)** (`sncf_trains`) par [@Master13011](https://github.com/Master13011), pour le suivi de trajets SNCF.
 
 Merci à leurs auteurs. Composteur n'est affilié à aucun des deux.
+
+### Suivi des intégrations d'origine
+
+Composteur est écrit à part (aucun code copié) : quand une de ces intégrations évolue, on compare à la main et on reporte ce qui est utile. Dernière comparaison :
+
+| Intégration | Version vue | Date | Reporté dans Composteur |
+|---|---|---|---|
+| SNCF API HA (`sncf_trains`) | 2.2.5 | 26/12/2026 | plage de nuit, 1 à 10 trains par trajet (voir CHANGELOG) |
+| IDF Mobilité Assistant | non comparée | | |
+
