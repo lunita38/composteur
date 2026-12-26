@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.6.3
 
 **Trajets SNCF : créneaux qui passent minuit, et suivi des intégrations d'origine.** Correctifs repris de SNCF API HA 2.2.5.
 
