@@ -602,3 +602,18 @@ def test_parse_ascenseurs():
         ("Saint-Ouen", "Hall", "", "RATP"),
     ]
     assert out[0]["debut"] == "2026-10-01T08:00:00"
+
+
+def test_creneau_de_trajet():
+    from datetime import datetime, time
+
+    from custom_components.composteur.coordinator import _creneau
+
+    d = datetime
+    # Créneau normal : en cours, puis fini (demain).
+    assert _creneau(d(2026, 12, 26, 9), time(6), time(23)) == (d(2026, 12, 26, 6), d(2026, 12, 26, 23))
+    assert _creneau(d(2026, 12, 26, 23, 30), time(6), time(23)) == (d(2026, 12, 27, 6), d(2026, 12, 27, 23))
+    # Créneau qui passe minuit : le soir (jusqu'à demain 2 h), après minuit (depuis hier 22 h), en journée (ce soir).
+    assert _creneau(d(2026, 12, 26, 23), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
+    assert _creneau(d(2026, 12, 27, 1), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
+    assert _creneau(d(2026, 12, 26, 12), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
