@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0
+
+**Suivre un train par son numéro, avec son retard.** Version stable : elle reprend tout le contenu des versions bêta 1.7.0b1 à 1.7.0b6 (détaillées plus bas).
+
+- Nouvelle action `composteur.suivi_train` (numéro, jour, `depuis`, `vers` facultatifs) : renvoie tous les arrêts du train, avec heure prévue, heure réelle et retard à chaque arrêt, les perturbations et leurs messages. Le train est retrouvé dans les horaires des gares ; seules les perturbations de CE train comptent.
+- **Quota de l'API SNCF** (repris de SNCF API HA 2.2.6) : option, capteur « Requêtes SNCF (24 h) » et pause automatique sur une réponse 429.
+- Une réponse 404 « aucun résultat » de l'API SNCF n'est plus une erreur.
+- L'attribut `arrivees` des capteurs de gare (1.7.0b1) est retiré.
+- Limite : l'API ouverte de la SNCF ne donne ni cause ni heure d'arrivée corrigée pour certains trains (ex. Intercités de nuit) ; rien n'est estimé.
+
 ## 1.7.0b6
 
 **Version bêta. Suivi de train : les perturbations des autres trains ne sont plus mélangées.** En 1.7.0b5, la réponse du trajet contenait encore les perturbations d'autres trains, ce qui pouvait fausser le retard à l'arrivée.
