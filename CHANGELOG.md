@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0b5
+
+**Version bêta. Suivi de train : seules les perturbations de CE train comptent.** En 1.7.0b4, les retards de tous les trains de la gare étaient mélangés : un train sans retard pouvait afficher le retard d'un autre.
+
+- Les perturbations sont filtrées sur celles liées au train suivi.
+
 ## 1.7.0b4
 
 **Version bêta. Suivi de train : le train est retrouvé dans les horaires des gares.** En 1.7.0b3, l'API SNCF répondait « objet introuvable » : le numéro n'est pas un filtre utilisable sur les trajets.
