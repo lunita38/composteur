@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0b4
+
+**Version bêta. Suivi de train : le train est retrouvé dans les horaires des gares.** En 1.7.0b3, l'API SNCF répondait « objet introuvable » : le numéro n'est pas un filtre utilisable sur les trajets.
+
+- L'action `composteur.suivi_train` accepte `depuis` et `vers` (noms de gares). Elle cherche le train par son numéro dans les arrivées de la gare d'arrivée, les départs de la gare de départ, puis dans tes gares suivies, et lit ensuite son trajet complet.
+- Le retard de chaque arrêt vient de la différence entre le temps réel et l'horaire de base, complété par les retards annoncés dans les perturbations.
+- Chaque échec écrit la cause dans le journal (« Suivi train … »). Non vérifié avec la vraie API SNCF.
+
 ## 1.7.0b3
 
 **Version bêta. Suivi de train : le numéro est cherché avec le filtre documenté de l'API SNCF.** En 1.7.0b2, l'API répondait « aucun résultat » pour tous les trains (paramètre `headsign` simple).

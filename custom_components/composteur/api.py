@@ -658,35 +658,95 @@ class SncfClient(_Client):
         return [d for d in parse_departures(data) if not _MODE_URBAIN.search(str(d.get("mode") or ""))]
 
 
-    async def train(self, numero: str, jour: date) -> dict[str, Any] | None:
+    async def _id_arret(self, nom: str) -> str:
+        """Identifiant Navitia d'une gare à partir de son nom (la mieux classée de la couverture SNCF)."""
+        try:
+            cands = await self.places(nom)
+        except ApiError:
+            return ""
+        cands.sort(key=lambda c: not str(c.get("raw_id") or "").startswith("stop_area:SNC"))
+        return str(cands[0].get("raw_id") or "") if cands else ""
+
+    async def _trouver_train(
+        self, numero: str, jour: date, noms: list[tuple[str, str]], arrets: list[str]
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Retrouve un train par son numéro dans les arrivées/départs d'une gare : (id du trajet, réponse).
+
+        Le numéro n'est pas filtrable directement : on le cherche dans les horaires de la gare d'arrivée,
+        de départ, puis des gares suivies.
+        """
+        cibles: list[tuple[str, str]] = []
+        for nom, genre in noms:
+            if nom and (ident := await self._id_arret(nom)):
+                cibles.append((ident, genre))
+        for ident in arrets:
+            cibles += [(ident, "arrivals"), (ident, "departures")]
+        vus: set[tuple[str, str]] = set()
+        for ident, genre in cibles[:8]:
+            if (ident, genre) in vus:
+                continue
+            vus.add((ident, genre))
+            data = await self._get(
+                f"{SNCF_BASE}/stop_areas/{ident}/{genre}",
+                {
+                    "from_datetime": f"{jour:%Y%m%d}T000000",
+                    "duration": "172800",
+                    "count": "600",
+                    "data_freshness": "realtime",
+                },
+                auth=self._auth,
+            )
+            for item in data.get(genre) or []:
+                if _train_number(item.get("display_informations") or {}) != numero:
+                    continue
+                if vj := _lien_trajet(item):
+                    return vj, data
+                _LOGGER.warning(
+                    "Suivi train %s : trouvé à %s mais sans lien vers le trajet (clés : %s, liens : %s)",
+                    numero, ident, sorted(item), str(item.get("links"))[:300],
+                )
+        return None
+
+    async def train(
+        self, numero: str, jour: date, depuis: str = "", vers: str = "", arrets: list[str] | None = None
+    ) -> dict[str, Any] | None:
         """Suivi d'un train par son numéro : tous ses arrêts, heures prévues et réelles, retard.
 
-        Deux appels (temps réel puis horaire de base) : le retard est la différence entre les deux,
-        arrêt par arrêt. Aucune gare à suivre : le train se retrouve par son numéro.
+        Le train est retrouvé dans les horaires des gares (arrivée, départ, gares suivies), puis son trajet
+        complet est lu en temps réel et en horaire de base ; le retard est la différence, arrêt par arrêt,
+        complétée par les perturbations de l'API.
         """
-        fenetre = {
-            "since": f"{jour:%Y%m%d}T000000",
-            "until": f"{jour + timedelta(days=1):%Y%m%d}T000000",
-            "count": "5",
-            "depth": "2",
-        }
-        # Deux écritures possibles du filtre sur le numéro : on essaie la forme documentée, puis le paramètre simple.
-        reel: dict[str, Any] = {}
-        for filtre in ({"filter": f"vehicle_journey.has_headsign({numero})"}, {"headsign": numero}):
-            params = {**fenetre, **filtre}
-            reel = await self._get(
-                f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "realtime"}, auth=self._auth
-            )
-            if reel.get("vehicle_journeys"):
-                break
-            _LOGGER.warning("Suivi train %s : rien avec %s (erreur : %s)", numero, filtre, reel.get("error"))
-        base = await self._get(
-            f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "base_schedule"}, auth=self._auth
-        )
-        suivi = parse_train(numero, jour, reel, base)
+        trouve = await self._trouver_train(numero, jour, [(vers, "arrivals"), (depuis, "departures")], arrets or [])
+        if trouve is None:
+            _LOGGER.warning("Suivi train %s : introuvable dans les horaires des gares (%s, %s)", numero, depuis, vers)
+            return None
+        vj_id, contexte = trouve
+        url = f"{SNCF_BASE}/vehicle_journeys/{vj_id}"
+        reel = await self._get(url, {"data_freshness": "realtime", "depth": "2"}, auth=self._auth)
+        try:
+            base = await self._get(url, {"data_freshness": "base_schedule", "depth": "2"}, auth=self._auth)
+        except ApiError:
+            base = {}
+        reel = {**reel, "disruptions": (reel.get("disruptions") or []) + (contexte.get("disruptions") or [])}
+        suivi = parse_train(numero, jour, reel, base or reel)
         if suivi is None:
-            _LOGGER.warning("Suivi train %s : aucun trajet trouvé (réponse : %s)", numero, str(reel)[:300])
+            _LOGGER.warning("Suivi train %s : trajet %s illisible (réponse : %s)", numero, vj_id, str(reel)[:300])
         return suivi
+
+
+def _lien_trajet(obj: Any) -> str:
+    """Identifiant du trajet (vehicle_journey) lié à un élément d'horaire Navitia, où qu'il soit."""
+    if isinstance(obj, dict):
+        if obj.get("type") == "vehicle_journey" and obj.get("id"):
+            return str(obj["id"])
+        for v in obj.values():
+            if found := _lien_trajet(v):
+                return found
+    elif isinstance(obj, list):
+        for v in obj:
+            if found := _lien_trajet(v):
+                return found
+    return ""
 
 
 # Les départs d'une gare mélangent métro, RER, Transilien et grandes lignes : avec peu de départs,
@@ -856,6 +916,16 @@ def parse_train(numero: str, jour: date, reel: dict[str, Any], base: dict[str, A
         )
     perturbations = [_perturbation(d) for d in reel.get("disruptions") or []]
     reelles = [p for p in perturbations if p["reel"]]
+    # Le retard annoncé par une perturbation (arrêt par arrêt) complète la différence des horaires.
+    for p in reelles:
+        for st in p["arrets"]:
+            for a in arrets:
+                if a["nom"] == st["nom"] and not a["retard"] and len(st["prevu"]) >= 4 and len(st["modifie"]) >= 4:
+                    a["retard"] = (int(st["modifie"][:2]) * 60 + int(st["modifie"][2:4])) - (
+                        int(st["prevu"][:2]) * 60 + int(st["prevu"][2:4])
+                    )
+                    if a["retard"] < -720:
+                        a["retard"] += 1440
     infos = vj.get("display_informations") or {}
     return {
         "numero": numero,

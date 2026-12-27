@@ -75,7 +75,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         DOMAIN,
         "suivi_train",
         _suivi_train,
-        schema=vol.Schema({vol.Required("numero"): cv.string, vol.Optional("jour"): cv.date}),
+        schema=vol.Schema({vol.Required("numero"): cv.string, vol.Optional("jour"): cv.date, vol.Optional("depuis"): cv.string, vol.Optional("vers"): cv.string}),
         supports_response=SupportsResponse.ONLY,
     )
     return True
@@ -91,7 +91,10 @@ async def _suivi_train(call: ServiceCall) -> ServiceResponse:
         numero = call.data["numero"].strip()
         jour = call.data.get("jour") or dt_util.now().date()
         try:
-            suivi = await coord.client.train(numero, jour)
+            arrets = [t for sub in coord.subentries if (t := coord.target(sub))]
+            suivi = await coord.client.train(
+                numero, jour, call.data.get("depuis", ""), call.data.get("vers", ""), arrets
+            )
         except ApiError as err:
             raise HomeAssistantError(f"Suivi du train {numero} impossible : {err}") from err
         return suivi or {"numero": numero, "jour": jour.isoformat(), "arrets": [], "introuvable": True}

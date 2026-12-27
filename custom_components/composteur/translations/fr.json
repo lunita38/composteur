@@ -267,6 +267,14 @@
         "jour": {
           "name": "Jour",
           "description": "Jour de départ (aujourd'hui par défaut)"
+        },
+        "depuis": {
+          "name": "Gare de départ",
+          "description": "Nom de la gare de départ, pour retrouver le train"
+        },
+        "vers": {
+          "name": "Gare d'arrivée",
+          "description": "Nom de la gare d'arrivée, pour retrouver le train"
         }
       }
     }
