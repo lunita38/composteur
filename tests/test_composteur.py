@@ -540,6 +540,28 @@ def test_departs_sncf_avec_les_details():
     assert dep["perturbations"][0]["messages"] == ["Retard de 20 min"]
 
 
+def test_arrivees_sncf_retard_et_numero():
+    """Un train de nuit venu d'une gare non suivie se retrouve par son numéro, avec son retard."""
+    from custom_components.composteur.api import parse_arrivals
+
+    data = {
+        "arrivals": [
+            {
+                "display_informations": {"commercial_mode": "INTERCITES de nuit", "code": "770", "trip_short_name": "5790",
+                                         "direction": "Paris Austerlitz (Paris)"},
+                "stop_point": {"name": "Paris Austerlitz", "platform_code": "12", "codes": [{"type": "UIC", "value": "0087547000"}]},
+                "stop_date_time": {"arrival_date_time": "20261228T081300", "base_arrival_date_time": "20261228T075300",
+                                   "data_freshness": "realtime", "additional_informations": []},
+            },
+            {"display_informations": {"commercial_mode": "Métro", "code": "5"}, "stop_date_time": {"arrival_date_time": "20261228T080000"}},
+        ]
+    }
+    [arr] = parse_arrivals(data)
+    assert arr["numero"] == "5790" and arr["retard"] == 20 and arr["voie"] == "12"
+    assert arr["arrivee"] == "2026-12-28T08:13:00" and arr["arrivee_prevue"] == "2026-12-28T07:53:00"
+    assert arr["annule"] is False
+
+
 def test_parse_apparences():
     rows = [
         {"id_line": "C01122", "shortname_line": "91", "colourweb_hexa": "dc9600", "textcolourweb_hexa": "000000"},

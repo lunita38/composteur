@@ -1,5 +1,5 @@
 # Publie automatiquement le tag et la release quand la version de manifest.json change sur main.
-# Tag sans « v » (ex. 1.3.1) ; notes = section de cette version dans CHANGELOG.md
+# Tag sans « v » (ex. 1.3.1 ; bêta : 1.7.0b1, publiée en pré-version) ; notes = section de cette version dans CHANGELOG.md
 # (titre « ## 1.3.1 », ou « ## 1.3 » pour une version x.y.0).
 name: Release
 
@@ -31,7 +31,7 @@ jobs:
         run: |
           V=$(jq -r .version custom_components/composteur/manifest.json)
           echo "Version : $V"
-          if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(b[0-9]+)?$'; then
             echo "::error::Version invalide dans manifest.json : $V"; exit 1
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
@@ -63,4 +63,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.v.outputs.version }}
         run: |
-          gh release create "$V" --target "$GITHUB_SHA" --title "$V" --notes-file notes.md --latest
+          # Version bêta (ex. 1.7.0b1) : pré-version GitHub, jamais « dernière version »
+          if echo "$V" | grep -q 'b[0-9]*$'; then FLAG="--prerelease"; else FLAG="--latest"; fi
+          gh release create "$V" --target "$GITHUB_SHA" --title "$V" --notes-file notes.md $FLAG
