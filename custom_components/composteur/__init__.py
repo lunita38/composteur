@@ -27,16 +27,19 @@ from .const import (
     CONF_IDFM_ASCENSEURS_INTERVAL,
     CONF_IDFM_TRAFIC_INTERVAL,
     CONF_PRIM_KEY,
+    CONF_SNCF_DAILY_QUOTA,
     CONF_SNCF_INTERVAL,
     CONF_SNCF_KEY,
     DEFAULT_GARES_INFOS_INTERVAL,
     DEFAULT_IDFM_DEPARTS_INTERVAL,
     DEFAULT_IDFM_ASCENSEURS_INTERVAL,
     DEFAULT_IDFM_TRAFIC_INTERVAL,
+    DEFAULT_SNCF_DAILY_QUOTA,
     DEFAULT_SNCF_INTERVAL,
     DOMAIN,
     VERSION,
 )
+from .quota import ApiQuota
 from .migration import async_merge_legacy_gares
 from .coordinator import (
     ComposteurCoordinator,
@@ -130,7 +133,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -
             hass, entry, int(opts.get(CONF_IDFM_ASCENSEURS_INTERVAL, DEFAULT_IDFM_ASCENSEURS_INTERVAL)), client
         )
     if sncf := sncf_key:
-        sncf_client = SncfClient(session, sncf)
+        quota = ApiQuota(hass, entry.entry_id, int(opts.get(CONF_SNCF_DAILY_QUOTA, DEFAULT_SNCF_DAILY_QUOTA)))
+        await quota.async_load()
+        entry.async_on_unload(quota.async_save)
+        sncf_client = SncfClient(session, sncf, quota)
         coords["sncf"] = SncfCoordinator(
             hass, entry, int(opts.get(CONF_SNCF_INTERVAL, DEFAULT_SNCF_INTERVAL)), sncf_client
         )

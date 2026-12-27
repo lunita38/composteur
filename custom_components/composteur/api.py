@@ -36,6 +36,10 @@ class AuthError(ApiError):
 class RateLimitError(ApiError):
     """Quota dépassé (429)."""
 
+    def __init__(self, message: str = "HTTP 429", retry_after: str | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 def _val(x: Any) -> str:
     """Valeur d'un champ SIRI-lite : chaîne, {'value': …} ou liste de ceux-ci."""
@@ -100,7 +104,7 @@ class _Client:
                 if resp.status in (401, 403):
                     raise AuthError(f"HTTP {resp.status}")
                 if resp.status == 429:
-                    raise RateLimitError("HTTP 429")
+                    raise RateLimitError("HTTP 429", resp.headers.get("Retry-After"))
                 if resp.status == 404 and await _sans_resultat(resp):
                     return {}  # Navitia répond 404 « no_solution » quand il n'y a simplement rien à renvoyer
                 if resp.status >= 400:
@@ -514,9 +518,20 @@ def parse_ascenseurs(data: dict[str, Any], now: datetime) -> list[dict[str, Any]
 class SncfClient(_Client):
     """API SNCF (Navitia, toute la France)."""
 
-    def __init__(self, session: aiohttp.ClientSession, key: str) -> None:
+    def __init__(self, session: aiohttp.ClientSession, key: str, quota: Any = None) -> None:
         super().__init__(session)
         self._auth = aiohttp.BasicAuth(key, "")
+        self.quota = quota  # ApiQuota : compte chaque requête et se met en pause sur un 429
+
+    async def _get(self, url: str, params: Any = None, **kw: Any) -> Any:
+        if self.quota is not None:
+            self.quota.acquerir()
+        try:
+            return await super()._get(url, params, **kw)
+        except RateLimitError as err:
+            if self.quota is not None:
+                self.quota.pause(err.retry_after)
+            raise
 
     async def places(self, query: str) -> list[dict[str, Any]]:
         """Gares SNCF et arrêts IDFM correspondant au nom, avec leur position."""

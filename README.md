@@ -89,6 +89,6 @@ Composteur est écrit à part (aucun code copié) : quand une de ces intégratio
 
 | Intégration | Version vue | Date | Reporté dans Composteur |
 |---|---|---|---|
-| SNCF API HA (`sncf_trains`) | 2.2.6 | 27/12/2026 | plage de nuit, 1 à 10 trains par trajet, 404 « aucun résultat » (voir CHANGELOG) ; alertes de retard, quota API et trajets directs seuls non repris |
+| SNCF API HA (`sncf_trains`) | 2.2.6 | 27/12/2026 | plage de nuit, 1 à 10 trains par trajet, 404 « aucun résultat », quota API (voir CHANGELOG) ; alertes de retard et trajets directs seuls non repris |
 | IDF Mobilité Assistant | non comparée | | |
 

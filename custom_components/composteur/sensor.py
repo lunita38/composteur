@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -41,6 +41,8 @@ async def async_setup_entry(
 ) -> None:
     coords = entry.runtime_data.coordinators
     async_add_entities([SourceSensor(c) for c in coords.values()])
+    if (sncf := coords.get("sncf")) is not None and getattr(sncf.client, "quota", None) is not None:
+        async_add_entities([QuotaSensor(sncf)])
     for coord in coords.values():
         for sub in coord.subentries:
             if coord.source == SRC_GARES_INFOS:
@@ -307,4 +309,44 @@ class SourceSensor(CoordinatorEntity, SensorEntity):
             "refus_429": self.coordinator.refus_429,
             "erreur": self.coordinator.last_error,
             "abonnements": len(self.coordinator.subentries),
+        }
+
+
+class QuotaSensor(CoordinatorEntity[ComposteurCoordinator], SensorEntity):
+    """Requêtes de la clé SNCF sur 24 h glissantes ; pause automatique si le quota est atteint."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "quota_sncf"
+    _attr_native_unit_of_measurement = "requêtes"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:counter"
+
+    def __init__(self, coordinator: ComposteurCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_quota_sncf"
+        self._attr_device_info = main_device(coordinator.config_entry)
+
+    @property
+    def _quota(self):
+        return self.coordinator.client.quota
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> int:
+        return self._quota.utilisees
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        q = self._quota
+        fin = q.pause_jusqua
+        return {
+            "limite_par_jour": q.limite,
+            "restantes": q.restantes,
+            "utilise_pourcent": round(100 * q.utilisees / q.limite, 1) if q.limite else 0,
+            "en_pause": q.en_pause,
+            "pause_jusqua": fin.isoformat() if fin else None,
         }

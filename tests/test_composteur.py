@@ -584,6 +584,31 @@ async def test_404_sans_resultat_n_est_pas_une_erreur():
         await api._Client(session)._get("https://x")
 
 
+async def test_quota_sncf_compte_et_met_en_pause(hass: HomeAssistant):
+    """Au quota ou après un 429, les requêtes ne partent plus ; la pause est bornée."""
+    from custom_components.composteur.quota import ApiQuota, QuotaError, fin_de_pause
+
+    q = ApiQuota(hass, "e1", 2)
+    q.acquerir()
+    q.acquerir()
+    assert q.utilisees == 2 and q.restantes == 0 and q.en_pause
+    with pytest.raises(QuotaError):
+        q.acquerir()
+
+    q = ApiQuota(hass, "e2", 10)
+    assert not q.en_pause
+    q.pause("120")
+    assert q.en_pause and q.pause_jusqua is not None
+    with pytest.raises(QuotaError):
+        q.acquerir()
+
+    now = datetime(2026, 12, 27, 12, 0)
+    assert fin_de_pause("90", now) == now + timedelta(seconds=90)
+    assert fin_de_pause("0", now) == now + timedelta(minutes=1)
+    assert fin_de_pause("999999", now) == now + timedelta(hours=24)
+    assert fin_de_pause(None, now) == now + timedelta(minutes=15)
+
+
 def test_parse_apparences():
     rows = [
         {"id_line": "C01122", "shortname_line": "91", "colourweb_hexa": "dc9600", "textcolourweb_hexa": "000000"},

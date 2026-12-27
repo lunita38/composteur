@@ -39,7 +39,8 @@
           "night_pause": "Pause de nuit (économise le quota)",
           "night_start": "Début de la pause",
           "night_end": "Fin de la pause",
-          "gares_infos_interval": "Gares & Connexions : toutes les"
+          "gares_infos_interval": "Gares & Connexions : toutes les",
+          "sncf_daily_quota": "Quota SNCF par jour (requêtes)"
         }
       }
     }
@@ -243,6 +244,9 @@
       },
       "prochain_depart_sncf": {
         "name": "Prochain départ SNCF"
+      },
+      "quota_sncf": {
+        "name": "Requêtes SNCF (24 h)"
       }
     },
     "button": {
