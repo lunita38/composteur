@@ -619,6 +619,9 @@ def test_suivi_train_lien_et_retard_des_perturbations():
             "stop_date_time": {"links": [{"type": "vehicle_journey", "id": "vehicle_journey:SNCF:2026-12-27:5790"}]}}
     assert _lien_trajet(item) == "vehicle_journey:SNCF:2026-12-27:5790"
     assert _lien_trajet({"links": [{"type": "route", "id": "r"}]}) == ""
+    from custom_components.composteur.api import _ids_perturbations
+
+    assert _ids_perturbations({"display_informations": {"links": [{"type": "disruption", "id": "d9"}]}}) == {"d9"}
 
     vj = {"vehicle_journeys": [{"id": "v", "stop_times": [
         {"stop_point": {"id": "a", "name": "Gap"}, "arrival_time": "213000", "departure_time": "213000"},

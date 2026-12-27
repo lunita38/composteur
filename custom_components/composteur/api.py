@@ -669,8 +669,8 @@ class SncfClient(_Client):
 
     async def _trouver_train(
         self, numero: str, jour: date, noms: list[tuple[str, str]], arrets: list[str]
-    ) -> tuple[str, dict[str, Any]] | None:
-        """Retrouve un train par son numéro dans les arrivées/départs d'une gare : (id du trajet, réponse).
+    ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
+        """Retrouve un train par son numéro dans les arrivées/départs d'une gare : (id du trajet, réponse, élément d'horaire du train).
 
         Le numéro n'est pas filtrable directement : on le cherche dans les horaires de la gare d'arrivée,
         de départ, puis des gares suivies.
@@ -700,7 +700,7 @@ class SncfClient(_Client):
                 if _train_number(item.get("display_informations") or {}) != numero:
                     continue
                 if vj := _lien_trajet(item):
-                    return vj, data
+                    return vj, data, item
                 _LOGGER.warning(
                     "Suivi train %s : trouvé à %s mais sans lien vers le trajet (clés : %s, liens : %s)",
                     numero, ident, sorted(item), str(item.get("links"))[:300],
@@ -720,18 +720,35 @@ class SncfClient(_Client):
         if trouve is None:
             _LOGGER.warning("Suivi train %s : introuvable dans les horaires des gares (%s, %s)", numero, depuis, vers)
             return None
-        vj_id, contexte = trouve
+        vj_id, contexte, item = trouve
         url = f"{SNCF_BASE}/vehicle_journeys/{vj_id}"
         reel = await self._get(url, {"data_freshness": "realtime", "depth": "2"}, auth=self._auth)
         try:
             base = await self._get(url, {"data_freshness": "base_schedule", "depth": "2"}, auth=self._auth)
         except ApiError:
             base = {}
-        reel = {**reel, "disruptions": (reel.get("disruptions") or []) + (contexte.get("disruptions") or [])}
+        # Les perturbations de la réponse concernent tous les trains de la gare : seules celles de CE train comptent.
+        siennes = _ids_perturbations(item)
+        autres = [d for d in contexte.get("disruptions") or [] if d.get("id") in siennes or d.get("disruption_id") in siennes]
+        reel = {**reel, "disruptions": (reel.get("disruptions") or []) + autres}
         suivi = parse_train(numero, jour, reel, base or reel)
         if suivi is None:
             _LOGGER.warning("Suivi train %s : trajet %s illisible (réponse : %s)", numero, vj_id, str(reel)[:300])
         return suivi
+
+
+def _ids_perturbations(obj: Any) -> set[str]:
+    """Identifiants des perturbations liées à un élément d'horaire Navitia."""
+    out: set[str] = set()
+    if isinstance(obj, dict):
+        if obj.get("type") == "disruption" and obj.get("id"):
+            out.add(str(obj["id"]))
+        for v in obj.values():
+            out |= _ids_perturbations(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            out |= _ids_perturbations(v)
+    return out
 
 
 def _lien_trajet(obj: Any) -> str:
