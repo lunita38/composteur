@@ -101,11 +101,23 @@ class _Client:
                     raise AuthError(f"HTTP {resp.status}")
                 if resp.status == 429:
                     raise RateLimitError("HTTP 429")
+                if resp.status == 404 and await _sans_resultat(resp):
+                    return {}  # Navitia répond 404 « no_solution » quand il n'y a simplement rien à renvoyer
                 if resp.status >= 400:
                     raise ApiError(f"HTTP {resp.status}")
                 return await resp.json(content_type=None)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
             raise ApiError(str(err) or type(err).__name__) from err
+
+
+async def _sans_resultat(resp: Any) -> bool:
+    """Réponse 404 de Navitia qui veut dire « aucun résultat » (et non une vraie erreur)."""
+    try:
+        payload = await resp.json(content_type=None)
+    except (aiohttp.ClientError, ValueError):
+        return False
+    error = payload.get("error") if isinstance(payload, dict) else None
+    return isinstance(error, dict) and error.get("id") in ("no_solution", "unknown_object")
 
 
 def _coord_of(obj: dict[str, Any]) -> tuple[float | None, float | None]:

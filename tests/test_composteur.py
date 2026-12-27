@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -559,6 +560,28 @@ def test_suivi_train_par_numero():
     assert suivi["arrets"][2]["arrivee_prevue"] == "2026-12-28T07:53:00"
     assert suivi["arrets"][2]["arrivee"] == "2026-12-28T08:13:00"
     assert parse_train("5790", date(2026, 12, 27), {}, {}) is None
+
+
+async def test_404_sans_resultat_n_est_pas_une_erreur():
+    """Navitia répond 404 « no_solution » quand rien ne correspond : liste vide, pas d'erreur."""
+    from unittest.mock import MagicMock
+
+    from custom_components.composteur import api
+
+    def reponse(status, payload):
+        resp = MagicMock(status=status)
+        resp.json = AsyncMock(return_value=payload)
+        ctx = MagicMock()
+        ctx.__aenter__ = AsyncMock(return_value=resp)
+        ctx.__aexit__ = AsyncMock(return_value=False)
+        return ctx
+
+    session = MagicMock()
+    session.get = MagicMock(return_value=reponse(404, {"error": {"id": "no_solution"}}))
+    assert await api._Client(session)._get("https://x") == {}
+    session.get = MagicMock(return_value=reponse(404, {"error": {"id": "autre"}}))
+    with pytest.raises(api.ApiError):
+        await api._Client(session)._get("https://x")
 
 
 def test_parse_apparences():
