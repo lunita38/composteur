@@ -39,7 +39,8 @@
           "night_pause": "Pause de nuit (économise le quota)",
           "night_start": "Début de la pause",
           "night_end": "Fin de la pause",
-          "gares_infos_interval": "Gares & Connexions: every"
+          "gares_infos_interval": "Gares & Connexions: every",
+          "sncf_daily_quota": "SNCF daily quota (requests)"
         }
       }
     }
@@ -243,11 +244,30 @@
       },
       "prochain_depart_sncf": {
         "name": "Next departure SNCF"
+      },
+      "quota_sncf": {
+        "name": "SNCF requests (24 h)"
       }
     },
     "button": {
       "actualiser": {
         "name": "Refresh {source}"
+      }
+    }
+  },
+  "services": {
+    "suivi_train": {
+      "name": "Track a train",
+      "description": "Returns the stops, planned and real times and the delay of a train from its number (no station to follow).",
+      "fields": {
+        "numero": {
+          "name": "Train number",
+          "description": "Commercial number, e.g. 5790"
+        },
+        "jour": {
+          "name": "Day",
+          "description": "Departure day (today by default)"
+        }
       }
     }
   }

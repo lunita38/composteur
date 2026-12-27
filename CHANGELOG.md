@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.7.0b2
+
+**Version bêta. Suivre un train par son numéro, sans gare à suivre.** Remplace les arrivées de gare de la 1.7.0b1 (retirées).
+
+- Nouvelle action `composteur.suivi_train` (numéro, jour facultatif) : renvoie tous les arrêts du train, avec heure prévue, heure réelle et retard à chaque arrêt, le retard à l'arrivée, l'annulation et les perturbations. Elle compare le temps réel de l'API SNCF à l'horaire de base.
+- L'attribut `arrivees` ajouté aux capteurs de gare en 1.7.0b1 est retiré, ainsi que l'appel API supplémentaire par gare.
+- **Quota de l'API SNCF** (repris de SNCF API HA 2.2.6) : chaque requête de la clé SNCF est comptée sur 24 h glissantes (5000 par défaut, réglable dans les options). Un nouveau capteur « Requêtes SNCF (24 h) » montre l'usage ; au quota ou sur une erreur 429, les requêtes sont mises en pause (durée donnée par l'API) et les derniers trains restent affichés. Le compteur survit aux redémarrages. Les recherches de gare du formulaire ne sont pas comptées.
+- Une réponse 404 « aucun résultat » de l'API SNCF (`no_solution`, `unknown_object`) n'est plus une erreur : liste vide. Repris de SNCF API HA 2.2.6.
+- Non vérifié avec la vraie API SNCF : si aucun train n'est trouvé, la réponse brute est écrite dans le journal (« Suivi train … »).
+
 ## 1.7.0b1
 
 **Version bêta. Arrivées SNCF : le retard d'un train qui arrive dans une de tes gares.** Jusqu'ici Composteur ne lisait que les départs : un train parti d'une gare non suivie (par exemple Gap → Paris Austerlitz) n'apparaissait nulle part.

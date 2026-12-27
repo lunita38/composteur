@@ -39,7 +39,8 @@
           "night_pause": "Pause de nuit (économise le quota)",
           "night_start": "Début de la pause",
           "night_end": "Fin de la pause",
-          "gares_infos_interval": "Gares & Connexions : toutes les"
+          "gares_infos_interval": "Gares & Connexions : toutes les",
+          "sncf_daily_quota": "Quota SNCF par jour (requêtes)"
         }
       }
     }
@@ -243,11 +244,30 @@
       },
       "prochain_depart_sncf": {
         "name": "Prochain départ SNCF"
+      },
+      "quota_sncf": {
+        "name": "Requêtes SNCF (24 h)"
       }
     },
     "button": {
       "actualiser": {
         "name": "Actualiser {source}"
+      }
+    }
+  },
+  "services": {
+    "suivi_train": {
+      "name": "Suivre un train",
+      "description": "Renvoie les arrêts, les heures prévues et réelles et le retard d'un train, à partir de son numéro (sans gare à suivre).",
+      "fields": {
+        "numero": {
+          "name": "Numéro du train",
+          "description": "Numéro commercial, ex. 5790"
+        },
+        "jour": {
+          "name": "Jour",
+          "description": "Jour de départ (aujourd'hui par défaut)"
+        }
       }
     }
   }

@@ -8,14 +8,18 @@ from pathlib import Path
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from .api import GaresConnexionsClient, IdfmLignesClient, PrimClient, SncfClient
+from homeassistant.util import dt as dt_util
+import voluptuous as vol
+
+from .api import ApiError, GaresConnexionsClient, IdfmLignesClient, PrimClient, SncfClient
 from .const import (
     CARDS_URL,
     CONF_GARES_INFOS_INTERVAL,
@@ -23,16 +27,19 @@ from .const import (
     CONF_IDFM_ASCENSEURS_INTERVAL,
     CONF_IDFM_TRAFIC_INTERVAL,
     CONF_PRIM_KEY,
+    CONF_SNCF_DAILY_QUOTA,
     CONF_SNCF_INTERVAL,
     CONF_SNCF_KEY,
     DEFAULT_GARES_INFOS_INTERVAL,
     DEFAULT_IDFM_DEPARTS_INTERVAL,
     DEFAULT_IDFM_ASCENSEURS_INTERVAL,
     DEFAULT_IDFM_TRAFIC_INTERVAL,
+    DEFAULT_SNCF_DAILY_QUOTA,
     DEFAULT_SNCF_INTERVAL,
     DOMAIN,
     VERSION,
 )
+from .quota import ApiQuota
 from .migration import async_merge_legacy_gares
 from .coordinator import (
     ComposteurCoordinator,
@@ -64,7 +71,31 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     if js.is_file():
         await hass.http.async_register_static_paths([StaticPathConfig(CARDS_URL, str(js), False)])
         add_extra_js_url(hass, f"{CARDS_URL}?v={VERSION}")
+    hass.services.async_register(
+        DOMAIN,
+        "suivi_train",
+        _suivi_train,
+        schema=vol.Schema({vol.Required("numero"): cv.string, vol.Optional("jour"): cv.date}),
+        supports_response=SupportsResponse.ONLY,
+    )
     return True
+
+
+async def _suivi_train(call: ServiceCall) -> ServiceResponse:
+    """Suit un train par son numéro (arrêts, heures réelles, retard), sans gare à suivre."""
+    hass = call.hass
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        coord = (getattr(entry, "runtime_data", None) and entry.runtime_data.coordinators.get("sncf")) or None
+        if coord is None:
+            continue
+        numero = call.data["numero"].strip()
+        jour = call.data.get("jour") or dt_util.now().date()
+        try:
+            suivi = await coord.client.train(numero, jour)
+        except ApiError as err:
+            raise HomeAssistantError(f"Suivi du train {numero} impossible : {err}") from err
+        return suivi or {"numero": numero, "jour": jour.isoformat(), "arrets": [], "introuvable": True}
+    raise HomeAssistantError("Composteur : la clé SNCF n'est pas configurée")
 
 
 def _key(entry: ConfigEntry, name: str) -> str:
@@ -102,7 +133,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComposteurConfigEntry) -
             hass, entry, int(opts.get(CONF_IDFM_ASCENSEURS_INTERVAL, DEFAULT_IDFM_ASCENSEURS_INTERVAL)), client
         )
     if sncf := sncf_key:
-        sncf_client = SncfClient(session, sncf)
+        quota = ApiQuota(hass, entry.entry_id, int(opts.get(CONF_SNCF_DAILY_QUOTA, DEFAULT_SNCF_DAILY_QUOTA)))
+        await quota.async_load()
+        entry.async_on_unload(quota.async_save)
+        sncf_client = SncfClient(session, sncf, quota)
         coords["sncf"] = SncfCoordinator(
             hass, entry, int(opts.get(CONF_SNCF_INTERVAL, DEFAULT_SNCF_INTERVAL)), sncf_client
         )

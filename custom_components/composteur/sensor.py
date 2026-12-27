@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -31,7 +31,6 @@ from .coordinator import ComposteurCoordinator
 from .entity import SOURCES, SubentryEntity, main_device, to_dt
 
 LIST_LIMIT = 120
-ARRIVEES_LIMIT = 150
 URBAIN_LIMIT = 40
 _URBAIN = re.compile(r"^rer|transilien", re.I)
 _GRACE = timedelta(seconds=30)
@@ -42,6 +41,8 @@ async def async_setup_entry(
 ) -> None:
     coords = entry.runtime_data.coordinators
     async_add_entities([SourceSensor(c) for c in coords.values()])
+    if (sncf := coords.get("sncf")) is not None and getattr(sncf.client, "quota", None) is not None:
+        async_add_entities([QuotaSensor(sncf)])
     for coord in coords.values():
         for sub in coord.subentries:
             if coord.source == SRC_GARES_INFOS:
@@ -68,7 +69,7 @@ class NextSensor(SubentryEntity, SensorEntity):
     """Prochain départ (horodatage) ; la liste complète en attribut."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _unrecorded_attributes = frozenset({"departs", "trains", "passes", "arrivees"})
+    _unrecorded_attributes = frozenset({"departs", "trains", "passes"})
 
     def __init__(self, coordinator: ComposteurCoordinator, subentry, key: str, list_key: str) -> None:
         super().__init__(coordinator, subentry, key)
@@ -132,21 +133,6 @@ class NextSensor(SubentryEntity, SensorEntity):
                 out.append(d)
         return out
 
-    def _arrivees(self) -> list[dict[str, Any]]:
-        """Arrivées à venir (ou arrivées depuis peu) à cette gare, pour suivre un train par son numéro."""
-        now = dt_util.now()
-        sub = self.subentry.subentry_id
-        items = getattr(self.coordinator, "arrivees", {}).get(sub) or []
-        out = []
-        for a in items:
-            t = to_dt(a.get("arrivee"))
-            if t is None or t < now - _GRACE:
-                continue
-            out.append(a)
-            if len(out) >= ARRIVEES_LIMIT:
-                break
-        return out
-
     @property
     def native_value(self) -> datetime | None:
         items = self._upcoming()
@@ -159,8 +145,6 @@ class NextSensor(SubentryEntity, SensorEntity):
         attrs[self._list_key] = items
         if self._list_key == "trains":
             attrs["passes"] = self._passes()
-        if self.coordinator.source == SRC_SNCF and self.subentry.subentry_type != SUB_TRAJET_SNCF:
-            attrs["arrivees"] = self._arrivees()
         if fin := getattr(self.slot.get("donnees"), "fin_service", 0):
             attrs["fin_service"] = fin  # lignes dont le dernier départ est passé
         if items:
@@ -325,4 +309,44 @@ class SourceSensor(CoordinatorEntity, SensorEntity):
             "refus_429": self.coordinator.refus_429,
             "erreur": self.coordinator.last_error,
             "abonnements": len(self.coordinator.subentries),
+        }
+
+
+class QuotaSensor(CoordinatorEntity[ComposteurCoordinator], SensorEntity):
+    """Requêtes de la clé SNCF sur 24 h glissantes ; pause automatique si le quota est atteint."""
+
+    _attr_has_entity_name = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "quota_sncf"
+    _attr_native_unit_of_measurement = "requêtes"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:counter"
+
+    def __init__(self, coordinator: ComposteurCoordinator) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_quota_sncf"
+        self._attr_device_info = main_device(coordinator.config_entry)
+
+    @property
+    def _quota(self):
+        return self.coordinator.client.quota
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> int:
+        return self._quota.utilisees
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        q = self._quota
+        fin = q.pause_jusqua
+        return {
+            "limite_par_jour": q.limite,
+            "restantes": q.restantes,
+            "utilise_pourcent": round(100 * q.utilisees / q.limite, 1) if q.limite else 0,
+            "en_pause": q.en_pause,
+            "pause_jusqua": fin.isoformat() if fin else None,
         }

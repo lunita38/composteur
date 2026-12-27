@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 import asyncio
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 import html
 import re
 from typing import Any
@@ -35,6 +35,10 @@ class AuthError(ApiError):
 
 class RateLimitError(ApiError):
     """Quota dépassé (429)."""
+
+    def __init__(self, message: str = "HTTP 429", retry_after: str | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 def _val(x: Any) -> str:
@@ -100,12 +104,24 @@ class _Client:
                 if resp.status in (401, 403):
                     raise AuthError(f"HTTP {resp.status}")
                 if resp.status == 429:
-                    raise RateLimitError("HTTP 429")
+                    raise RateLimitError("HTTP 429", resp.headers.get("Retry-After"))
+                if resp.status == 404 and await _sans_resultat(resp):
+                    return {}  # Navitia répond 404 « no_solution » quand il n'y a simplement rien à renvoyer
                 if resp.status >= 400:
                     raise ApiError(f"HTTP {resp.status}")
                 return await resp.json(content_type=None)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
             raise ApiError(str(err) or type(err).__name__) from err
+
+
+async def _sans_resultat(resp: Any) -> bool:
+    """Réponse 404 de Navitia qui veut dire « aucun résultat » (et non une vraie erreur)."""
+    try:
+        payload = await resp.json(content_type=None)
+    except (aiohttp.ClientError, ValueError):
+        return False
+    error = payload.get("error") if isinstance(payload, dict) else None
+    return isinstance(error, dict) and error.get("id") in ("no_solution", "unknown_object")
 
 
 def _coord_of(obj: dict[str, Any]) -> tuple[float | None, float | None]:
@@ -502,9 +518,20 @@ def parse_ascenseurs(data: dict[str, Any], now: datetime) -> list[dict[str, Any]
 class SncfClient(_Client):
     """API SNCF (Navitia, toute la France)."""
 
-    def __init__(self, session: aiohttp.ClientSession, key: str) -> None:
+    def __init__(self, session: aiohttp.ClientSession, key: str, quota: Any = None) -> None:
         super().__init__(session)
         self._auth = aiohttp.BasicAuth(key, "")
+        self.quota = quota  # ApiQuota : compte chaque requête et se met en pause sur un 429
+
+    async def _get(self, url: str, params: Any = None, **kw: Any) -> Any:
+        if self.quota is not None:
+            self.quota.acquerir()
+        try:
+            return await super()._get(url, params, **kw)
+        except RateLimitError as err:
+            if self.quota is not None:
+                self.quota.pause(err.retry_after)
+            raise
 
     async def places(self, query: str) -> list[dict[str, Any]]:
         """Gares SNCF et arrêts IDFM correspondant au nom, avec leur position."""
@@ -628,14 +655,26 @@ class SncfClient(_Client):
         # Métro, tram et bus sont déjà dans les départs IDFM : ils ne doivent pas remplir la fenêtre.
         return [d for d in parse_departures(data) if not _MODE_URBAIN.search(str(d.get("mode") or ""))]
 
-    async def arrivals(self, stop_id: str, count: int) -> list[dict[str, Any]]:
-        """Arrivées à une gare (pour suivre un train venu d'une gare non suivie)."""
-        data = await self._get(
-            f"{SNCF_BASE}/stop_areas/{stop_id}/arrivals",
-            {"count": str(max(count, SNCF_MIN_COUNT)), "data_freshness": "realtime"},
-            auth=self._auth,
-        )
-        return parse_arrivals(data)
+
+    async def train(self, numero: str, jour: date) -> dict[str, Any] | None:
+        """Suivi d'un train par son numéro : tous ses arrêts, heures prévues et réelles, retard.
+
+        Deux appels (temps réel puis horaire de base) : le retard est la différence entre les deux,
+        arrêt par arrêt. Aucune gare à suivre : le train se retrouve par son numéro.
+        """
+        params = {
+            "headsign": numero,
+            "since": f"{jour:%Y%m%d}T000000",
+            "until": f"{jour + timedelta(days=1):%Y%m%d}T000000",
+            "count": "5",
+            "depth": "2",
+        }
+        reel = await self._get(f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "realtime"}, auth=self._auth)
+        base = await self._get(f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "base_schedule"}, auth=self._auth)
+        suivi = parse_train(numero, jour, reel, base)
+        if suivi is None:
+            _LOGGER.warning("Suivi train %s : aucun trajet trouvé (réponse : %s)", numero, str(reel)[:600])
+        return suivi
 
 
 # Les départs d'une gare mélangent métro, RER, Transilien et grandes lignes : avec peu de départs,
@@ -741,42 +780,82 @@ def parse_departures(data: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def parse_arrivals(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """Réponse Navitia « arrivals » → arrivées allégées (numéro, heure prévue/réelle, retard, voie)."""
-    faux = {
-        **data,
-        "departures": [
-            {
-                **a,
-                "stop_date_time": {
-                    **(a.get("stop_date_time") or {}),
-                    "departure_date_time": (a.get("stop_date_time") or {}).get("arrival_date_time"),
-                    "base_departure_date_time": (a.get("stop_date_time") or {}).get("base_arrival_date_time"),
-                },
-            }
-            for a in data.get("arrivals") or []
-        ],
-    }
-    out = []
-    for d in parse_departures(faux):
-        if _MODE_URBAIN.search(str(d.get("mode") or "")):
-            continue
+def _iso(d: datetime | None) -> str | None:
+    return d.isoformat() if d else None
+
+
+def _horaires(vj: dict[str, Any], jour: date) -> list[dict[str, Any]]:
+    """Arrêts d'un trajet Navitia avec de vraies dates (les heures « HHMMSS » repassent minuit)."""
+    out: list[dict[str, Any]] = []
+    jours, precedent = 0, ""
+
+    def _dt(h: str, decalage: int) -> datetime | None:
+        if len(h) < 6 or not h[:6].isdigit():
+            return None
+        return datetime.combine(jour + timedelta(days=decalage + int(h[:2]) // 24), time(int(h[:2]) % 24, int(h[2:4]), int(h[4:6])))
+
+    for st in vj.get("stop_times") or []:
+        point = st.get("stop_point") or {}
+        dates = []
+        for h in (str(st.get("arrival_time") or ""), str(st.get("departure_time") or "")):
+            if h and precedent and h < precedent:
+                jours += 1
+            if h:
+                precedent = h
+            dates.append(_dt(h, jours))
         out.append(
             {
-                "arrivee": d["depart"],
-                "arrivee_prevue": d["depart_prevu"],
-                "retard": d["retard"],
-                "numero": d["numero"],
-                "voie": d["voie"],
-                "mode": d["mode"],
-                "ligne": d["ligne"],
-                "statut": d["statut"],
-                "annule": d["annule"],
-                "perturbation": d["perturbation"],
-                "perturbations": d["perturbations"],
+                "id": str(point.get("id") or ""),
+                "nom": str(point.get("name") or (point.get("stop_area") or {}).get("name") or ""),
+                "uic": _uic(point),
+                "arrivee": dates[0],
+                "depart": dates[1],
             }
         )
     return out
+
+
+def parse_train(numero: str, jour: date, reel: dict[str, Any], base: dict[str, Any]) -> dict[str, Any] | None:
+    """Réponses Navitia « vehicle_journeys » (temps réel + horaire de base) → suivi d'un train."""
+    vjs = reel.get("vehicle_journeys") or []
+    if not vjs:
+        return None
+    vj = vjs[0]
+    arrets_reel = _horaires(vj, jour)
+    prevus = {}
+    for b in base.get("vehicle_journeys") or []:
+        if b.get("id") == vj.get("id") or not prevus:
+            prevus = {a["id"]: a for a in _horaires(b, jour)}
+            if b.get("id") == vj.get("id"):
+                break
+    arrets = []
+    for a in arrets_reel:
+        p = prevus.get(a["id"], a)
+        arrets.append(
+            {
+                "nom": a["nom"],
+                "uic": a["uic"],
+                "arrivee_prevue": p["arrivee"].isoformat() if p["arrivee"] else "",
+                "arrivee": a["arrivee"].isoformat() if a["arrivee"] else "",
+                "depart_prevu": p["depart"].isoformat() if p["depart"] else "",
+                "depart": a["depart"].isoformat() if a["depart"] else "",
+                "retard": _minutes(_iso(p["arrivee"] or p["depart"]), _iso(a["arrivee"] or a["depart"])),
+            }
+        )
+    perturbations = [_perturbation(d) for d in reel.get("disruptions") or []]
+    reelles = [p for p in perturbations if p["reel"]]
+    infos = vj.get("display_informations") or {}
+    return {
+        "numero": numero,
+        "jour": jour.isoformat(),
+        "mode": str((infos.get("commercial_mode")) or ""),
+        "arrets": arrets,
+        "retard_arrivee": arrets[-1]["retard"] if arrets else 0,
+        "retard_max": max((a["retard"] for a in arrets), default=0),
+        "annule": any(p["effet"] == "NO_SERVICE" for p in reelles),
+        "perturbations": reelles,
+        "messages": [m for p in reelles for m in p["messages"]][:5],
+    }
 
 
 def _uic(stop: dict[str, Any] | None) -> str:
