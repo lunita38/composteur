@@ -917,6 +917,8 @@ const capteur = (attribut, multiple = false) => ({
 
 const LIBELLES = {
   title: "Titre (facultatif)",
+  gares: "Gares affichées (noms ou fragments ; vide : toutes)",
+  vue: "Affichage",
   entity: "Capteur",
   entities: "Capteurs",
   count: "Nombre de lignes",
@@ -1247,48 +1249,6 @@ const bandeau2 = (a, b) =>
 const bandeau1 = (a) => `<div style="background:var(--card-background-color, #ffffff);padding:12px 16px 0 16px">${a}</div>`;
 
 /** Éditeur simple : titre, et éventuellement une liste de fragments de noms. */
-const fabriqueEditeur = (champs) =>
-  class extends HTMLElement {
-    setConfig(config) {
-      this._config = { ...config };
-      this._rendre();
-    }
-
-    set hass(hass) {
-      this._hass = hass;
-    }
-
-    _rendre() {
-      const champ = "padding:8px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color)";
-      this.innerHTML = `<div style="display:grid;gap:12px;padding:8px 0">${champs
-        .map((c) => {
-          const v = this._config[c.cle];
-          const valeur = Array.isArray(v) ? v.join(", ") : v || "";
-          if (c.choix) {
-            return `<label style="display:grid;gap:4px">${c.etiquette}<select data-cle="${c.cle}" style="${champ}">${c.choix
-              .map(([k, l]) => `<option value="${k}" ${valeur === k || (!valeur && k === c.choix[0][0]) ? "selected" : ""}>${l}</option>`)
-              .join("")}</select></label>`;
-          }
-          return `<label style="display:grid;gap:4px">${c.etiquette}<input data-cle="${c.cle}" type="text" value="${esc(valeur)}" placeholder="${esc(c.exemple || "")}" style="${champ}"></label>`;
-        })
-        .join("")}</div>`;
-      this.querySelectorAll("[data-cle]").forEach((i) =>
-        i.addEventListener("change", () => {
-          const config = { ...this._config };
-          champs.forEach((c) => {
-            const el = this.querySelector(`[data-cle="${c.cle}"]`);
-            const v = el.value.trim();
-            const liste = c.liste ? v.split(",").map((x) => x.trim()).filter(Boolean) : v;
-            if (c.liste ? liste.length : v) config[c.cle] = liste;
-            else delete config[c.cle];
-          });
-          this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
-        })
-      );
-    }
-  };
-
-
 /* --- Tableau des départs (ex « Tableau SNCF ») : IDFM et grandes lignes par gare, avec la voie --- */
 
 function tableauHtml(hass, cfg) {
@@ -1795,10 +1755,14 @@ class ComposteurTableauCard extends HabilleeCard {
   static getConfigElement() { return document.createElement("composteur-tableau-card-editor"); }
   static getStubConfig() { return {}; }
 }
-const TableauEditor = fabriqueEditeur([
-  { cle: "title", etiquette: "Titre" , exemple: "🚉 Départs en gare" },
-  { cle: "gares", etiquette: "Gares affichées (noms ou fragments, séparés par une virgule ; vide : toutes)", exemple: "montparnasse, lyon", liste: true },
-]);
+class TableauEditor extends CompEditor {
+  static get schema() {
+    return [
+      { name: "title", selector: { text: {} } },
+      { name: "gares", selector: { text: { multiple: true } } },
+    ];
+  }
+}
 
 /* --- Trains d'un trajet (ex « Trains Dreux ⇄ Paris ») : en route, déjà arrivés et prochains départs --- */
 
@@ -2140,7 +2104,11 @@ class ComposteurTrainsCard extends HabilleeCard {
   static getConfigElement() { return document.createElement("composteur-trains-card-editor"); }
   static getStubConfig() { return {}; }
 }
-const TrainsEditor = fabriqueEditeur([{ cle: "title", etiquette: "Titre", exemple: "🚆 Trains Dreux ⇄ Paris" }]);
+class TrainsEditor extends CompEditor {
+  static get schema() {
+    return [{ name: "title", selector: { text: {} } }];
+  }
+}
 
 /* --- Travaux et déviations (ex « InfoTrafic General ») --- */
 
@@ -2476,7 +2444,11 @@ class ComposteurTravauxCard extends HabilleeCard {
   static getConfigElement() { return document.createElement("composteur-travaux-card-editor"); }
   static getStubConfig() { return {}; }
 }
-const TravauxEditor = fabriqueEditeur([{ cle: "title", etiquette: "Titre", exemple: "🚧 Travaux et déviations" }]);
+class TravauxEditor extends CompEditor {
+  static get schema() {
+    return [{ name: "title", selector: { text: {} } }];
+  }
+}
 
 /* --- Ascenseurs en panne, et leur ancienneté (ex vue « Ascenseurs ») --- */
 
@@ -2868,10 +2840,25 @@ class ComposteurAscenseursCard extends HabilleeCard {
   static getConfigElement() { return document.createElement("composteur-ascenseurs-card-editor"); }
   static getStubConfig() { return { vue: "pannes" }; }
 }
-const AscenseursEditor = fabriqueEditeur([
-  { cle: "vue", etiquette: "Affichage", choix: [["pannes", "Pannes en cours, par gare"], ["anciennete", "Ancienneté des pannes"]] },
-  { cle: "title", etiquette: "Titre" },
-]);
+class AscenseursEditor extends CompEditor {
+  static get schema() {
+    return [
+      {
+        name: "vue",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: [
+              { value: "pannes", label: "Pannes en cours, par gare" },
+              { value: "anciennete", label: "Ancienneté des pannes" },
+            ],
+          },
+        },
+      },
+      { name: "title", selector: { text: {} } },
+    ];
+  }
+}
 
 /* --- Résumé de toutes les gares ------------------------------------------ */
 
