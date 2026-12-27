@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0b3
+
+**Version bêta. Suivi de train : le numéro est cherché avec le filtre documenté de l'API SNCF.** En 1.7.0b2, l'API répondait « aucun résultat » pour tous les trains (paramètre `headsign` simple).
+
+- Le suivi essaie d'abord `filter=vehicle_journey.has_headsign(numéro)`, puis l'ancien paramètre. Chaque essai sans résultat écrit dans le journal l'erreur renvoyée par l'API (« Suivi train … : rien avec … »).
+- Non vérifié avec la vraie API SNCF.
+
 ## 1.7.0b2
 
 **Version bêta. Suivre un train par son numéro, sans gare à suivre.** Remplace les arrivées de gare de la 1.7.0b1 (retirées).
