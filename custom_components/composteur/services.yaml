@@ -9,3 +9,13 @@ suivi_train:
       required: false
       selector:
         date:
+    depuis:
+      required: false
+      example: "Gap"
+      selector:
+        text:
+    vers:
+      required: false
+      example: "Paris Austerlitz"
+      selector:
+        text:

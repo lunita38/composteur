@@ -267,6 +267,14 @@
         "jour": {
           "name": "Day",
           "description": "Departure day (today by default)"
+        },
+        "depuis": {
+          "name": "Departure station",
+          "description": "Departure station name, used to find the train"
+        },
+        "vers": {
+          "name": "Arrival station",
+          "description": "Arrival station name, used to find the train"
         }
       }
     }

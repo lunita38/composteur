@@ -609,6 +609,28 @@ async def test_quota_sncf_compte_et_met_en_pause(hass: HomeAssistant):
     assert fin_de_pause(None, now) == now + timedelta(minutes=15)
 
 
+def test_suivi_train_lien_et_retard_des_perturbations():
+    """Le trajet se retrouve dans l'horaire d'une gare ; le retard vient aussi des perturbations."""
+    from datetime import date
+
+    from custom_components.composteur.api import _lien_trajet, parse_train
+
+    item = {"display_informations": {"trip_short_name": "5790"},
+            "stop_date_time": {"links": [{"type": "vehicle_journey", "id": "vehicle_journey:SNCF:2026-12-27:5790"}]}}
+    assert _lien_trajet(item) == "vehicle_journey:SNCF:2026-12-27:5790"
+    assert _lien_trajet({"links": [{"type": "route", "id": "r"}]}) == ""
+
+    vj = {"vehicle_journeys": [{"id": "v", "stop_times": [
+        {"stop_point": {"id": "a", "name": "Gap"}, "arrival_time": "213000", "departure_time": "213000"},
+        {"stop_point": {"id": "b", "name": "Paris Austerlitz"}, "arrival_time": "075300", "departure_time": "075300"}]}],
+        "disruptions": [{"id": "d1", "status": "active", "severity": {"effect": "SIGNIFICANT_DELAYS"},
+                         "impacted_objects": [{"impacted_stops": [
+                             {"stop_point": {"name": "Paris Austerlitz"}, "stop_time_effect": "delayed",
+                              "base_arrival_time": "075300", "amended_arrival_time": "081300"}]}]}]}
+    suivi = parse_train("5790", date(2026, 12, 27), vj, vj)
+    assert suivi["retard_arrivee"] == 20 and suivi["arrets"][0]["retard"] == 0
+
+
 def test_parse_apparences():
     rows = [
         {"id_line": "C01122", "shortname_line": "91", "colourweb_hexa": "dc9600", "textcolourweb_hexa": "000000"},
