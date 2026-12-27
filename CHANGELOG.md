@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.1
+
+**Réglages graphiques pour les 4 dernières cartes.** Les cartes Tableau des départs, Trains d'un trajet, Travaux et déviations et Ascenseurs ont maintenant un éditeur graphique (ha-form), comme les autres cartes Composteur.
+
+- Tableau des départs : titre et liste des gares.
+- Trains d'un trajet et Travaux et déviations : titre.
+- Ascenseurs : choix de l'affichage (pannes en cours ou ancienneté) et titre.
+- Les réglages déjà enregistrés dans tes tableaux ne changent pas.
+
 ## 1.7.0
 
 **Suivre un train par son numéro, avec son retard.** Version stable : elle reprend tout le contenu des versions bêta 1.7.0b1 à 1.7.0b6 (détaillées plus bas).
