@@ -540,26 +540,25 @@ def test_departs_sncf_avec_les_details():
     assert dep["perturbations"][0]["messages"] == ["Retard de 20 min"]
 
 
-def test_arrivees_sncf_retard_et_numero():
-    """Un train de nuit venu d'une gare non suivie se retrouve par son numéro, avec son retard."""
-    from custom_components.composteur.api import parse_arrivals
+def test_suivi_train_par_numero():
+    """Un train de nuit : heures qui repassent minuit, retard = temps réel − horaire de base."""
+    from datetime import date
 
-    data = {
-        "arrivals": [
-            {
-                "display_informations": {"commercial_mode": "INTERCITES de nuit", "code": "770", "trip_short_name": "5790",
-                                         "direction": "Paris Austerlitz (Paris)"},
-                "stop_point": {"name": "Paris Austerlitz", "platform_code": "12", "codes": [{"type": "UIC", "value": "0087547000"}]},
-                "stop_date_time": {"arrival_date_time": "20261228T081300", "base_arrival_date_time": "20261228T075300",
-                                   "data_freshness": "realtime", "additional_informations": []},
-            },
-            {"display_informations": {"commercial_mode": "Métro", "code": "5"}, "stop_date_time": {"arrival_date_time": "20261228T080000"}},
-        ]
-    }
-    [arr] = parse_arrivals(data)
-    assert arr["numero"] == "5790" and arr["retard"] == 20 and arr["voie"] == "12"
-    assert arr["arrivee"] == "2026-12-28T08:13:00" and arr["arrivee_prevue"] == "2026-12-28T07:53:00"
-    assert arr["annule"] is False
+    from custom_components.composteur.api import parse_train
+
+    def vj(heures):
+        return {"vehicle_journeys": [{"id": "vj1", "display_informations": {"commercial_mode": "INTERCITES de nuit"},
+                "stop_times": [{"stop_point": {"id": f"sp{i}", "name": n}, "arrival_time": a, "departure_time": d}
+                               for i, (n, a, d) in enumerate(heures)]}]}
+
+    base = vj([("Gap", "213000", "213000"), ("Valence", "235500", "000100"), ("Paris Austerlitz", "075300", "075300")])
+    reel = vj([("Gap", "213000", "213000"), ("Valence", "001500", "002100"), ("Paris Austerlitz", "081300", "081300")])
+    suivi = parse_train("5790", date(2026, 12, 27), reel, base)
+    assert suivi["numero"] == "5790" and suivi["retard_arrivee"] == 20 and suivi["retard_max"] == 20
+    assert suivi["arrets"][0]["retard"] == 0
+    assert suivi["arrets"][2]["arrivee_prevue"] == "2026-12-28T07:53:00"
+    assert suivi["arrets"][2]["arrivee"] == "2026-12-28T08:13:00"
+    assert parse_train("5790", date(2026, 12, 27), {}, {}) is None
 
 
 def test_parse_apparences():

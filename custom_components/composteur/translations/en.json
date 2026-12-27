@@ -250,5 +250,21 @@
         "name": "Refresh {source}"
       }
     }
+  },
+  "services": {
+    "suivi_train": {
+      "name": "Track a train",
+      "description": "Returns the stops, planned and real times and the delay of a train from its number (no station to follow).",
+      "fields": {
+        "numero": {
+          "name": "Train number",
+          "description": "Commercial number, e.g. 5790"
+        },
+        "jour": {
+          "name": "Day",
+          "description": "Departure day (today by default)"
+        }
+      }
+    }
   }
 }

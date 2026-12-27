@@ -319,8 +319,6 @@ class SncfCoordinator(ComposteurCoordinator):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, minutes: int, client: SncfClient) -> None:
         super().__init__(hass, entry, minutes)
         self.client = client
-        # Arrivées par gare (sous-entrée) : à part des départs, gardées si l'API ne répond pas.
-        self.arrivees: dict[str, list[dict[str, Any]]] = {}
 
     def target(self, sub: ConfigSubentry) -> str | None:
         if sub.subentry_type == SUB_GARE:
@@ -338,12 +336,6 @@ class SncfCoordinator(ComposteurCoordinator):
                     out[sub.subentry_id] = await self.client.departures(
                         self.target(sub), int(sub.data.get(CONF_COUNT, 20))
                     )
-                    try:
-                        self.arrivees[sub.subentry_id] = await self.client.arrivals(self.target(sub), 0)
-                    except AuthError:
-                        raise
-                    except ApiError:
-                        pass  # les arrivées sont un plus : les départs restent affichés
                 else:
                     out[sub.subentry_id] = await self._trajet(sub, now)
             except AuthError:

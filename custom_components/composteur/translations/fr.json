@@ -250,5 +250,21 @@
         "name": "Actualiser {source}"
       }
     }
+  },
+  "services": {
+    "suivi_train": {
+      "name": "Suivre un train",
+      "description": "Renvoie les arrêts, les heures prévues et réelles et le retard d'un train, à partir de son numéro (sans gare à suivre).",
+      "fields": {
+        "numero": {
+          "name": "Numéro du train",
+          "description": "Numéro commercial, ex. 5790"
+        },
+        "jour": {
+          "name": "Jour",
+          "description": "Jour de départ (aujourd'hui par défaut)"
+        }
+      }
+    }
   }
 }

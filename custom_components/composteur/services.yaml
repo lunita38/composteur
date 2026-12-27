@@ -1,0 +1,11 @@
+suivi_train:
+  fields:
+    numero:
+      required: true
+      example: "5790"
+      selector:
+        text:
+    jour:
+      required: false
+      selector:
+        date:
