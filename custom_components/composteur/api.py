@@ -105,8 +105,8 @@ class _Client:
                     raise AuthError(f"HTTP {resp.status}")
                 if resp.status == 429:
                     raise RateLimitError("HTTP 429", resp.headers.get("Retry-After"))
-                if resp.status == 404 and await _sans_resultat(resp):
-                    return {}  # Navitia répond 404 « no_solution » quand il n'y a simplement rien à renvoyer
+                if resp.status == 404 and (erreur := await _sans_resultat(resp)):
+                    return {"error": erreur}  # 404 « no_solution » : rien à renvoyer ; l'erreur reste lisible pour le journal
                 if resp.status >= 400:
                     raise ApiError(f"HTTP {resp.status}")
                 return await resp.json(content_type=None)
@@ -114,14 +114,16 @@ class _Client:
             raise ApiError(str(err) or type(err).__name__) from err
 
 
-async def _sans_resultat(resp: Any) -> bool:
-    """Réponse 404 de Navitia qui veut dire « aucun résultat » (et non une vraie erreur)."""
+async def _sans_resultat(resp: Any) -> dict[str, Any] | None:
+    """Erreur d'une réponse 404 de Navitia qui veut dire « aucun résultat » (et non une vraie erreur)."""
     try:
         payload = await resp.json(content_type=None)
     except (aiohttp.ClientError, ValueError):
-        return False
+        return None
     error = payload.get("error") if isinstance(payload, dict) else None
-    return isinstance(error, dict) and error.get("id") in ("no_solution", "unknown_object")
+    if isinstance(error, dict) and error.get("id") in ("no_solution", "unknown_object"):
+        return error
+    return None
 
 
 def _coord_of(obj: dict[str, Any]) -> tuple[float | None, float | None]:
@@ -662,18 +664,28 @@ class SncfClient(_Client):
         Deux appels (temps réel puis horaire de base) : le retard est la différence entre les deux,
         arrêt par arrêt. Aucune gare à suivre : le train se retrouve par son numéro.
         """
-        params = {
-            "headsign": numero,
+        fenetre = {
             "since": f"{jour:%Y%m%d}T000000",
             "until": f"{jour + timedelta(days=1):%Y%m%d}T000000",
             "count": "5",
             "depth": "2",
         }
-        reel = await self._get(f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "realtime"}, auth=self._auth)
-        base = await self._get(f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "base_schedule"}, auth=self._auth)
+        # Deux écritures possibles du filtre sur le numéro : on essaie la forme documentée, puis le paramètre simple.
+        reel: dict[str, Any] = {}
+        for filtre in ({"filter": f"vehicle_journey.has_headsign({numero})"}, {"headsign": numero}):
+            params = {**fenetre, **filtre}
+            reel = await self._get(
+                f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "realtime"}, auth=self._auth
+            )
+            if reel.get("vehicle_journeys"):
+                break
+            _LOGGER.warning("Suivi train %s : rien avec %s (erreur : %s)", numero, filtre, reel.get("error"))
+        base = await self._get(
+            f"{SNCF_BASE}/vehicle_journeys", {**params, "data_freshness": "base_schedule"}, auth=self._auth
+        )
         suivi = parse_train(numero, jour, reel, base)
         if suivi is None:
-            _LOGGER.warning("Suivi train %s : aucun trajet trouvé (réponse : %s)", numero, str(reel)[:600])
+            _LOGGER.warning("Suivi train %s : aucun trajet trouvé (réponse : %s)", numero, str(reel)[:300])
         return suivi
 
 

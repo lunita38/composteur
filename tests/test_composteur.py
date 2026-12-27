@@ -578,7 +578,7 @@ async def test_404_sans_resultat_n_est_pas_une_erreur():
 
     session = MagicMock()
     session.get = MagicMock(return_value=reponse(404, {"error": {"id": "no_solution"}}))
-    assert await api._Client(session)._get("https://x") == {}
+    assert await api._Client(session)._get("https://x") == {"error": {"id": "no_solution"}}
     session.get = MagicMock(return_value=reponse(404, {"error": {"id": "autre"}}))
     with pytest.raises(api.ApiError):
         await api._Client(session)._get("https://x")
