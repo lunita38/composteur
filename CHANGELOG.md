@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0b6
+
+**Version bêta. Suivi de train : les perturbations des autres trains ne sont plus mélangées.** En 1.7.0b5, la réponse du trajet contenait encore les perturbations d'autres trains, ce qui pouvait fausser le retard à l'arrivée.
+
+- Les perturbations du trajet lui-même sont aussi filtrées sur celles liées au train suivi.
+
 ## 1.7.0b5
 
 **Version bêta. Suivi de train : seules les perturbations de CE train comptent.** En 1.7.0b4, les retards de tous les trains de la gare étaient mélangés : un train sans retard pouvait afficher le retard d'un autre.
