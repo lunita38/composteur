@@ -728,9 +728,12 @@ class SncfClient(_Client):
         except ApiError:
             base = {}
         # Les perturbations de la réponse concernent tous les trains de la gare : seules celles de CE train comptent.
-        siennes = _ids_perturbations(item)
-        autres = [d for d in contexte.get("disruptions") or [] if d.get("id") in siennes or d.get("disruption_id") in siennes]
-        reel = {**reel, "disruptions": (reel.get("disruptions") or []) + autres}
+        siennes = _ids_perturbations(item) | _ids_perturbations(reel.get("vehicle_journeys"))
+        toutes = (reel.get("disruptions") or []) + (contexte.get("disruptions") or [])
+        gardees = [d for d in toutes if d.get("id") in siennes or d.get("disruption_id") in siennes]
+        if not gardees and not siennes:
+            gardees = reel.get("disruptions") or []
+        reel = {**reel, "disruptions": gardees}
         suivi = parse_train(numero, jour, reel, base or reel)
         if suivi is None:
             _LOGGER.warning("Suivi train %s : trajet %s illisible (réponse : %s)", numero, vj_id, str(reel)[:300])
