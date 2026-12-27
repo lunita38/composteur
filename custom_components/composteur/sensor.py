@@ -31,6 +31,7 @@ from .coordinator import ComposteurCoordinator
 from .entity import SOURCES, SubentryEntity, main_device, to_dt
 
 LIST_LIMIT = 120
+ARRIVEES_LIMIT = 150
 URBAIN_LIMIT = 40
 _URBAIN = re.compile(r"^rer|transilien", re.I)
 _GRACE = timedelta(seconds=30)
@@ -67,7 +68,7 @@ class NextSensor(SubentryEntity, SensorEntity):
     """Prochain départ (horodatage) ; la liste complète en attribut."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _unrecorded_attributes = frozenset({"departs", "trains", "passes"})
+    _unrecorded_attributes = frozenset({"departs", "trains", "passes", "arrivees"})
 
     def __init__(self, coordinator: ComposteurCoordinator, subentry, key: str, list_key: str) -> None:
         super().__init__(coordinator, subentry, key)
@@ -131,6 +132,21 @@ class NextSensor(SubentryEntity, SensorEntity):
                 out.append(d)
         return out
 
+    def _arrivees(self) -> list[dict[str, Any]]:
+        """Arrivées à venir (ou arrivées depuis peu) à cette gare, pour suivre un train par son numéro."""
+        now = dt_util.now()
+        sub = self.subentry.subentry_id
+        items = getattr(self.coordinator, "arrivees", {}).get(sub) or []
+        out = []
+        for a in items:
+            t = to_dt(a.get("arrivee"))
+            if t is None or t < now - _GRACE:
+                continue
+            out.append(a)
+            if len(out) >= ARRIVEES_LIMIT:
+                break
+        return out
+
     @property
     def native_value(self) -> datetime | None:
         items = self._upcoming()
@@ -143,6 +159,8 @@ class NextSensor(SubentryEntity, SensorEntity):
         attrs[self._list_key] = items
         if self._list_key == "trains":
             attrs["passes"] = self._passes()
+        if self.coordinator.source == SRC_SNCF and self.subentry.subentry_type != SUB_TRAJET_SNCF:
+            attrs["arrivees"] = self._arrivees()
         if fin := getattr(self.slot.get("donnees"), "fin_service", 0):
             attrs["fin_service"] = fin  # lignes dont le dernier départ est passé
         if items:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+
+**Arrivées SNCF : le retard d'un train qui arrive dans une de tes gares.** Jusqu'ici Composteur ne lisait que les départs : un train parti d'une gare non suivie (par exemple Gap → Paris Austerlitz) n'apparaissait nulle part.
+
+- Chaque capteur « Prochain départ SNCF » d'une gare a un nouvel attribut `arrivees` : numéro du train, heure prévue et réelle, retard en minutes, voie, annulation et perturbations. Les trains urbains (métro, tram, bus) sont écartés.
+- Un appel de plus à l'API SNCF par gare et par actualisation. Si cet appel échoue, les départs restent affichés.
+- La carte « Mes billets » (tableau perso, hors Composteur) peut retrouver ton train par son numéro et afficher son retard.
+
 ## 1.6.3
 
 **Trajets SNCF : créneaux qui passent minuit, et suivi des intégrations d'origine.** Correctifs repris de SNCF API HA 2.2.5.

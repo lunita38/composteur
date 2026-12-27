@@ -628,6 +628,15 @@ class SncfClient(_Client):
         # Métro, tram et bus sont déjà dans les départs IDFM : ils ne doivent pas remplir la fenêtre.
         return [d for d in parse_departures(data) if not _MODE_URBAIN.search(str(d.get("mode") or ""))]
 
+    async def arrivals(self, stop_id: str, count: int) -> list[dict[str, Any]]:
+        """Arrivées à une gare (pour suivre un train venu d'une gare non suivie)."""
+        data = await self._get(
+            f"{SNCF_BASE}/stop_areas/{stop_id}/arrivals",
+            {"count": str(max(count, SNCF_MIN_COUNT)), "data_freshness": "realtime"},
+            auth=self._auth,
+        )
+        return parse_arrivals(data)
+
 
 # Les départs d'une gare mélangent métro, RER, Transilien et grandes lignes : avec peu de départs,
 # les grandes lignes sont noyées. On en demande toujours au moins autant que l'ancien capteur REST.
@@ -727,6 +736,44 @@ def parse_departures(data: dict[str, Any]) -> list[dict[str, Any]]:
                 "co2": float(co2) if co2 else 0,
                 "perturbation": any(p["reel"] for p in liens),
                 "perturbations": [p for p in liens if p["reel"]],
+            }
+        )
+    return out
+
+
+def parse_arrivals(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Réponse Navitia « arrivals » → arrivées allégées (numéro, heure prévue/réelle, retard, voie)."""
+    faux = {
+        **data,
+        "departures": [
+            {
+                **a,
+                "stop_date_time": {
+                    **(a.get("stop_date_time") or {}),
+                    "departure_date_time": (a.get("stop_date_time") or {}).get("arrival_date_time"),
+                    "base_departure_date_time": (a.get("stop_date_time") or {}).get("base_arrival_date_time"),
+                },
+            }
+            for a in data.get("arrivals") or []
+        ],
+    }
+    out = []
+    for d in parse_departures(faux):
+        if _MODE_URBAIN.search(str(d.get("mode") or "")):
+            continue
+        out.append(
+            {
+                "arrivee": d["depart"],
+                "arrivee_prevue": d["depart_prevu"],
+                "retard": d["retard"],
+                "numero": d["numero"],
+                "voie": d["voie"],
+                "mode": d["mode"],
+                "ligne": d["ligne"],
+                "statut": d["statut"],
+                "annule": d["annule"],
+                "perturbation": d["perturbation"],
+                "perturbations": d["perturbations"],
             }
         )
     return out
