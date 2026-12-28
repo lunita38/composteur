@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.3
+
+**Suivi de train plus rapide.** Correctif du tracé des voies de 1.7.2, qui pouvait rendre `suivi_train` très lent sur un long trajet (carte « Mon trajet » bloquée sur « Recherche du train »).
+
+- Un tronçon entre deux gares de plus de 150 km reste en ligne droite (la zone OpenStreetMap à télécharger serait énorme).
+- Durée totale limitée à 25 s pour toutes les voies d'un suivi ; au-delà, le reste est en ligne droite (non gardé en mémoire, réessayé au suivi suivant).
+- Délais plus courts par requête OpenStreetMap (25 s).
+
 ## 1.7.2
 
 **Coordonnées GPS des gares dans le suivi de train.** Prépare la carte « Mon trajet » (avancée GPS du téléphone pendant un trajet).

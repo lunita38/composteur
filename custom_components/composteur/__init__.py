@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,7 +43,7 @@ from .const import (
     VERSION,
 )
 from .quota import ApiQuota
-from .voies import jambe
+from .voies import _BUDGET_S as VOIES_BUDGET_S, jambe
 from .migration import async_merge_legacy_gares
 from .coordinator import (
     ComposteurCoordinator,
@@ -106,7 +107,8 @@ async def _suivi_train(call: ServiceCall) -> ServiceResponse:
         source = call.data.get("voies") or entry.options.get(CONF_VOIES, DEFAULT_VOIES)
         pts = [(a["lon"], a["lat"]) for a in suivi["arrets"] if a.get("lon") is not None and a.get("lat") is not None]
         # Une « jambe » = points de la voie entre deux gares consécutives (ligne droite si introuvable).
-        suivi["jambes"] = [await jambe(hass, session, pts[i], pts[i + 1], source) for i in range(len(pts) - 1)]
+        fin = time.monotonic() + VOIES_BUDGET_S
+        suivi["jambes"] = [await jambe(hass, session, pts[i], pts[i + 1], source, fin) for i in range(len(pts) - 1)]
         return suivi
     raise HomeAssistantError("Composteur : la clé SNCF n'est pas configurée")
 
