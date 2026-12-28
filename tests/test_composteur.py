@@ -712,3 +712,24 @@ def test_creneau_de_trajet():
     assert _creneau(d(2026, 12, 26, 23), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
     assert _creneau(d(2026, 12, 27, 1), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
     assert _creneau(d(2026, 12, 26, 12), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
+
+
+def test_voies_chemin_osm_et_sncf():
+    """Le plus court chemin suit les voies ; ligne droite si les gares sont loin de tout tronçon."""
+    from custom_components.composteur.voies import chemin, chemin_osm
+
+    # Un « L » : A (0,0) → coin (0,0.1) → B (0.1,0.1), plus une impasse.
+    ways = [
+        {"nodes": [1, 2], "geometry": [{"lon": 0.0, "lat": 0.0}, {"lon": 0.0, "lat": 0.1}]},
+        {"nodes": [2, 3], "geometry": [{"lon": 0.0, "lat": 0.1}, {"lon": 0.1, "lat": 0.1}]},
+        {"nodes": [2, 4], "geometry": [{"lon": 0.0, "lat": 0.1}, {"lon": -0.1, "lat": 0.1}]},
+    ]
+    voie = chemin_osm(ways, (0.0, 0.0), (0.1, 0.1))
+    assert voie[0] == [0.0, 0.0] and voie[-1] == [0.1, 0.1] and [0.0, 0.1] in voie
+    assert chemin_osm(ways, (5.0, 5.0), (0.1, 0.1)) is None  # gare à des centaines de km du réseau
+    assert chemin_osm([], (0.0, 0.0), (0.1, 0.1)) is None
+
+    # SNCF : deux tronçons séparés par un trou de ~1 km, comblé en ligne droite.
+    troncons = [[(0.0, 0.0), (0.0, 0.05)], [(0.0, 0.06), (0.0, 0.1)]]
+    voie = chemin(troncons, (0.0, 0.0), (0.0, 0.1))
+    assert voie[0] == [0.0, 0.0] and voie[-1] == [0.0, 0.1] and [0.0, 0.05] in voie and [0.0, 0.06] in voie

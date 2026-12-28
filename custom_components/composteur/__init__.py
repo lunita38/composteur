@@ -28,6 +28,8 @@ from .const import (
     CONF_IDFM_TRAFIC_INTERVAL,
     CONF_PRIM_KEY,
     CONF_SNCF_DAILY_QUOTA,
+    CONF_VOIES,
+    DEFAULT_VOIES,
     CONF_SNCF_INTERVAL,
     CONF_SNCF_KEY,
     DEFAULT_GARES_INFOS_INTERVAL,
@@ -40,6 +42,7 @@ from .const import (
     VERSION,
 )
 from .quota import ApiQuota
+from .voies import jambe
 from .migration import async_merge_legacy_gares
 from .coordinator import (
     ComposteurCoordinator,
@@ -75,7 +78,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         DOMAIN,
         "suivi_train",
         _suivi_train,
-        schema=vol.Schema({vol.Required("numero"): cv.string, vol.Optional("jour"): cv.date, vol.Optional("depuis"): cv.string, vol.Optional("vers"): cv.string}),
+        schema=vol.Schema({vol.Required("numero"): cv.string, vol.Optional("jour"): cv.date, vol.Optional("depuis"): cv.string, vol.Optional("vers"): cv.string, vol.Optional("voies"): vol.In(["osm", "sncf", "droite"])}),
         supports_response=SupportsResponse.ONLY,
     )
     return True
@@ -97,7 +100,14 @@ async def _suivi_train(call: ServiceCall) -> ServiceResponse:
             )
         except ApiError as err:
             raise HomeAssistantError(f"Suivi du train {numero} impossible : {err}") from err
-        return suivi or {"numero": numero, "jour": jour.isoformat(), "arrets": [], "introuvable": True}
+        if not suivi:
+            return {"numero": numero, "jour": jour.isoformat(), "arrets": [], "introuvable": True}
+        session = async_get_clientsession(hass)
+        source = call.data.get("voies") or entry.options.get(CONF_VOIES, DEFAULT_VOIES)
+        pts = [(a["lon"], a["lat"]) for a in suivi["arrets"] if a.get("lon") is not None and a.get("lat") is not None]
+        # Une « jambe » = points de la voie entre deux gares consécutives (ligne droite si introuvable).
+        suivi["jambes"] = [await jambe(hass, session, pts[i], pts[i + 1], source) for i in range(len(pts) - 1)]
+        return suivi
     raise HomeAssistantError("Composteur : la clé SNCF n'est pas configurée")
 
 
