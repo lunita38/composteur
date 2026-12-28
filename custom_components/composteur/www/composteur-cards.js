@@ -1916,8 +1916,23 @@ function trainsHtml(hass, cfg) {
   });
   const names = Object.keys(routes).sort((x, y) => label(x).localeCompare(label(y), 'fr'));
 
+  // Style par type de transport : couleur, icône et libellé court (train, TER, autocar…)
+  const modeStyle = m => {
+    const x = String(m || '').toLowerCase();
+    if (/autocar|car\b|bus|route/.test(x)) return { ico: '🚌', col: '#d9731a', tint: 14, dash: true };
+    if (/ter\b|\bter/.test(x)) return { ico: '🚆', col: '#6c3fa0', tint: 10 };
+    if (/ouigo/.test(x)) return { ico: '🚄', col: '#e2007a', tint: 9 };
+    if (/tgv|inoui|lyria|eurostar/.test(x)) return { ico: '🚄', col: '#8a1538', tint: 9 };
+    if (/intercit|lunea|nuit/.test(x)) return { ico: '🚂', col: '#2e7d32', tint: 10 };
+    if (/rer/.test(x)) return { ico: '🚈', col: '#d32f2f', tint: 9 };
+    if (/transilien|train/.test(x)) return { ico: '🚆', col: '#00859b', tint: 8 };
+    return { ico: '🚆', col: '#546e7a', tint: 8 };
+  };
+  const modeBg = (ms, base) => `color-mix(in srgb, ${ms.col} ${ms.tint}%, ${base})`;
+
   const describe = (t, dest) => {
     const a = t.a;
+    const ms = modeStyle(a.commercial_mode);
     const delay = Number(a.delay_minutes) || 0;
     const late = delay > 0 || a.has_delay === true;
     const dp = split(a.departure_time);
@@ -1938,7 +1953,7 @@ function trainsHtml(hass, cfg) {
 
     const c = [];
     const grey = ['#eceff1', '#37474f'];
-    if (ok(a.commercial_mode)) c.push(chip(esc(a.commercial_mode), /TER/i.test(a.commercial_mode) ? '#6c3fa0' : '#00A092', '#fff'));
+    if (ok(a.commercial_mode)) c.push(chip(`${ms.ico} ${esc(a.commercial_mode)}`, ms.col, '#fff'));
     if (late) c.push(chip(`+${delay} min`, '#c62828', '#fff'));
     if (ok(a.train_num)) c.push(chip(`N° ${esc(a.train_num)}`, grey[0], grey[1]));
     if (ok(a.duration_minutes)) c.push(chip(`⏱ ${a.duration_minutes} min`, grey[0], grey[1]));
@@ -1962,7 +1977,7 @@ function trainsHtml(hass, cfg) {
     const warnHtml = warn.length
       ? `<div style="background:#fff3e0;border-left:4px solid #EF662F;border-radius:6px;padding:6px 10px;margin-top:8px;font-size:13px">⚠️ ${warn.join(' · ')}</div>`
       : '';
-    return { dep: dep, arr: arr, day: dp.d, color: color, chips: c.join(''), warnHtml: warnHtml };
+    return { ms: ms, dep: dep, arr: arr, day: dp.d, color: color, chips: c.join(''), warnHtml: warnHtml };
   };
 
   const SHOW = 3;
@@ -2022,8 +2037,9 @@ function trainsHtml(hass, cfg) {
         const info = [t.arr ? `✔ Arrivé à ${ap.t}` : 'Parti'];
         if (dl > 0) info.push(`+${dl} min`);
         if (ok(a.train_num)) info.push(`N° ${esc(a.train_num)}`);
-        if (ok(a.commercial_mode)) info.push(esc(a.commercial_mode));
-        return `<div style="background:#fafafa;border-left:4px solid #b0bec5;border-radius:6px;padding:6px 10px;margin:4px 0 4px 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="font-size:14px;font-weight:700;color:#78909c">${dp.t}<span style="font-weight:400"> → ${ap.t}</span></div><div style="font-size:12px;color:#78909c">${info.join(' · ')}</div></div>`;
+        const ms = modeStyle(a.commercial_mode);
+        if (ok(a.commercial_mode)) info.push(`${ms.ico} ${esc(a.commercial_mode)}`);
+        return `<div style="background:${modeBg(ms, '#fafafa')};border-left:4px ${ms.dash ? 'dashed' : 'solid'} ${ms.col};opacity:.8;border-radius:6px;padding:6px 10px;margin:4px 0 4px 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="font-size:14px;font-weight:700;color:#78909c">${dp.t}<span style="font-weight:400"> → ${ap.t}</span></div><div style="font-size:12px;color:#78909c">${info.join(' · ')}</div></div>`;
       }).join('');
       const plural = arrived.length > 1;
       out += toggleBlock(key + 'A', `Voir ${plural ? 'les ' + arrived.length + ' trains déjà arrivés' : 'le train déjà arrivé'}`, `Masquer ${plural ? 'les ' + arrived.length + ' trains arrivés' : 'le train arrivé'}`, rows);
@@ -2035,14 +2051,14 @@ function trainsHtml(hass, cfg) {
       const total = t.arr - t.dep;
       const pct = Math.max(0, Math.min(100, Math.round((now - t.dep) / total * 100)));
       const ago = Math.max(0, Math.round((now - t.dep) / 60000));
-      let r = `<div style="background:#f6f6f6;border-left:5px solid ${d.color};border-radius:8px;padding:10px 12px;margin:6px 0">`;
+      let r = `<div style="background:${modeBg(d.ms, '#f6f6f6')};border-left:6px ${d.ms.dash ? 'dashed' : 'solid'} ${d.ms.col};border-radius:8px;padding:10px 12px;margin:6px 0">`;
       r += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">`;
       r += `<div style="font-size:20px;font-weight:700;color:#003d8f">${d.dep}<span style="font-size:14px;color:#6b6b6b;font-weight:400"> → ${d.arr}</span></div>`;
       r += `<span style="background:${d.color};color:#fff;border-radius:12px;padding:2px 11px;font-weight:700;font-size:13px">arrive ${until(t.arr)}</span></div>`;
       r += `<div style="position:relative;height:22px;margin:10px 12px 4px">`;
       r += `<div style="position:absolute;top:9px;left:0;right:0;height:4px;background:#d9dee8;border-radius:2px"></div>`;
-      r += `<div style="position:absolute;top:9px;left:0;width:${pct}%;height:4px;background:${d.color};border-radius:2px"></div>`;
-      r += `<div style="position:absolute;top:3px;left:${pct}%;transform:translateX(-50%);font-size:16px;line-height:16px">🚆</div></div>`;
+      r += `<div style="position:absolute;top:9px;left:0;width:${pct}%;height:4px;background:${d.ms.col};border-radius:2px"></div>`;
+      r += `<div style="position:absolute;top:3px;left:${pct}%;transform:translateX(-50%);font-size:16px;line-height:16px">${d.ms.ico}</div></div>`;
       r += `<div style="display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#6b6b6b"><span>${esc(origin)}</span><span style="font-weight:700;color:${d.color}">${pct} %</span><span style="text-align:right">${esc(dest)}</span></div>`;
       r += `<div style="font-size:12px;color:#6b6b6b;margin:6px 0">Parti il y a ${ago} min · progression estimée d'après les horaires</div>`;
       r += `<div style="display:flex;flex-wrap:wrap;gap:6px">${d.chips}</div>${d.warnHtml}</div>`;
@@ -2060,14 +2076,14 @@ function trainsHtml(hass, cfg) {
       const otherDay = d.day !== refDay;
       let r = '';
       if (i === 0) {
-        r += `<div style="background:#f6f6f6;border-left:5px solid ${d.color};border-radius:8px;padding:10px 12px;margin:6px 0">`;
+        r += `<div style="background:${modeBg(d.ms, '#f6f6f6')};border-left:6px ${d.ms.dash ? 'dashed' : 'solid'} ${d.ms.col};border-radius:8px;padding:10px 12px;margin:6px 0">`;
         r += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">`;
         r += `<div style="font-size:24px;font-weight:700;color:#003d8f">${d.dep}<span style="font-size:15px;color:#6b6b6b;font-weight:400"> → ${d.arr}</span></div>`;
         r += `<span style="background:${d.color};color:#fff;border-radius:12px;padding:2px 11px;font-weight:700;font-size:13px">${until(t.dep)}</span></div>`;
         r += `<div style="font-size:12px;color:#6b6b6b;margin:2px 0 8px">Prochain départ</div>`;
         r += `<div style="display:flex;flex-wrap:wrap;gap:6px">${d.chips}</div>${d.warnHtml}</div>`;
       } else {
-        r += `<div style="background:${otherDay ? '#e3f2fd' : '#fafafa'};border-left:4px solid ${d.color};border-radius:6px;padding:7px 10px;margin:5px 0 5px 6px">`;
+        r += `<div style="background:${otherDay ? '#e3f2fd' : modeBg(d.ms, '#fafafa')};border-left:5px ${d.ms.dash ? 'dashed' : 'solid'} ${d.ms.col};border-radius:6px;padding:7px 10px;margin:5px 0 5px 6px">`;
         r += `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><div style="font-size:16px;font-weight:700;color:#003d8f">${d.dep}<span style="font-size:13px;color:#6b6b6b;font-weight:400"> → ${d.arr}</span></div><span style="font-size:12px;color:#6b6b6b">${until(t.dep)}</span></div>`;
         r += `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:5px">${d.chips}</div>${d.warnHtml}</div>`;
       }

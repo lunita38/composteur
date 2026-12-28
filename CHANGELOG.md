@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.4
+
+**Train, TER, autocar : on les distingue d'un coup d'œil.** Dans la carte « Trains d'un trajet », chaque type de transport a maintenant sa couleur, son icône et son style.
+
+- Autocar : 🚌 orange, bordure en pointillés. TER : 🚆 violet. TGV : 🚄 bordeaux. Ouigo : 🚄 rose. Intercités : 🚂 vert. RER : 🚈 rouge. Train Transilien : 🚆 bleu-vert.
+- La bordure gauche, le fond teinté, la barre de progression, l'icône du train en route et la pastille du type reprennent la couleur du type.
+- La pastille « arrive dans… » garde sa couleur de retard (vert, orange, rouge), pour ne pas mélanger type et état.
+- Trains déjà arrivés : même code couleur, atténué.
+
 ## 1.7.3
 
 **Suivi de train plus rapide.** Correctif du tracé des voies de 1.7.2, qui pouvait rendre `suivi_train` très lent sur un long trajet (carte « Mon trajet » bloquée sur « Recherche du train »).
