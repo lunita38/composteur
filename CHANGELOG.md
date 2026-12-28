@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0b1
+## 1.7.2
 
 **Coordonnées GPS des gares dans le suivi de train.** Prépare la carte « Mon trajet » (avancée GPS du téléphone pendant un trajet).
 
