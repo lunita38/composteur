@@ -9,6 +9,7 @@ from __future__ import annotations
 import heapq
 import logging
 import math
+import time
 from typing import Any
 
 import aiohttp
@@ -25,6 +26,8 @@ _MARGE = 0.15  # degrés ajoutés autour des deux gares pour chercher les tronç
 _PAGES_MAX = 6
 OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")
 SOURCES = ("osm", "sncf", "droite")
+_JAMBE_MAX_KM = 150  # au-delà, la zone à télécharger est trop grande : ligne droite
+_BUDGET_S = 25.0  # durée totale max d'un suivi pour toutes les jambes ; ensuite, lignes droites
 _ECHANTILLON_KM = 0.03  # points du chemin OSM plus proches que 30 m : écartés
 
 _CACHE: dict[tuple[float, float, float, float], list[list[float]]] = {}
@@ -184,11 +187,11 @@ def chemin_osm(ways: list[dict[str, Any]], a: tuple[float, float], b: tuple[floa
 async def _ways_osm(session: aiohttp.ClientSession, a: tuple[float, float], b: tuple[float, float]) -> list[dict[str, Any]]:
     m = 0.05
     bbox = f"{min(a[1], b[1]) - m:.4f},{min(a[0], b[0]) - m:.4f},{max(a[1], b[1]) + m:.4f},{max(a[0], b[0]) + m:.4f}"
-    requete = f'[out:json][timeout:50];way["railway"="rail"]["usage"="main"][!"service"]({bbox});out skel geom qt;'
+    requete = f'[out:json][timeout:20];way["railway"="rail"]["usage"="main"][!"service"]({bbox});out skel geom qt;'
     derniere: Exception | None = None
     for url in OVERPASS:
         try:
-            async with session.post(url, data={"data": requete}, timeout=aiohttp.ClientTimeout(total=70)) as rep:
+            async with session.post(url, data={"data": requete}, timeout=aiohttp.ClientTimeout(total=25)) as rep:
                 rep.raise_for_status()
                 return (await rep.json(content_type=None)).get("elements") or []
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
@@ -197,15 +200,24 @@ async def _ways_osm(session: aiohttp.ClientSession, a: tuple[float, float], b: t
 
 
 async def jambe(
-    hass: Any, session: aiohttp.ClientSession, a: tuple[float, float], b: tuple[float, float], source: str = "osm"
+    hass: Any,
+    session: aiohttp.ClientSession,
+    a: tuple[float, float],
+    b: tuple[float, float],
+    source: str = "osm",
+    fin: float | None = None,
 ) -> list[list[float]]:
     """Points [lon, lat] de la voie entre deux gares ; ligne droite si la source n'a rien."""
     droite = [[a[0], a[1]], [b[0], b[1]]]
     if source not in ("osm", "sncf"):
         return droite
+    if _km(a, b) > _JAMBE_MAX_KM:
+        return droite
     cle = (source, round(a[0], 3), round(a[1], 3), round(b[0], 3), round(b[1], 3))
     if cle in _CACHE:
         return _CACHE[cle]
+    if fin is not None and time.monotonic() > fin:
+        return droite  # budget épuisé : le reste du trajet en ligne droite (pas mis en cache)
     try:
         if source == "osm":
             voie = await hass.async_add_executor_job(chemin_osm, await _ways_osm(session, a, b), a, b)
