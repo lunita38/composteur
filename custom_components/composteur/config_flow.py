@@ -57,6 +57,7 @@ from .const import (
     CONF_PRIM_KEY,
     CONF_SNCF_ID,
     CONF_SNCF_DAILY_QUOTA,
+    CONF_VOIES,
     CONF_SNCF_INTERVAL,
     CONF_SNCF_KEY,
     CONF_START,
@@ -70,6 +71,7 @@ from .const import (
     DEFAULT_NIGHT_END,
     DEFAULT_NIGHT_START,
     DEFAULT_SNCF_DAILY_QUOTA,
+    DEFAULT_VOIES,
     DEFAULT_SNCF_INTERVAL,
     DOMAIN,
     SUB_GARE,
@@ -196,6 +198,9 @@ class ComposteurOptionsFlow(OptionsFlow):
                 vol.Required(CONF_GARES_INFOS_INTERVAL, default=DEFAULT_GARES_INFOS_INTERVAL): _minutes_longues(),
                 vol.Required(CONF_SNCF_DAILY_QUOTA, default=DEFAULT_SNCF_DAILY_QUOTA): NumberSelector(
                     NumberSelectorConfig(min=100, max=100000, step=100, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Required(CONF_VOIES, default=DEFAULT_VOIES): SelectSelector(
+                    SelectSelectorConfig(options=["osm", "sncf", "droite"], translation_key="voies_source", mode=SelectSelectorMode.LIST)
                 ),
                 vol.Required(CONF_NIGHT_PAUSE, default=True): BooleanSelector(),
                 vol.Required(CONF_NIGHT_START, default=DEFAULT_NIGHT_START): TimeSelector(),

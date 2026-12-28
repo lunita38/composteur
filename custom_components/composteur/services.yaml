@@ -19,3 +19,8 @@ suivi_train:
       example: "Paris Austerlitz"
       selector:
         text:
+    voies:
+      required: false
+      selector:
+        select:
+          options: [osm, sncf, droite]

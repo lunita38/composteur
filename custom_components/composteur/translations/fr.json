@@ -40,7 +40,8 @@
           "night_start": "Début de la pause",
           "night_end": "Fin de la pause",
           "gares_infos_interval": "Gares & Connexions : toutes les",
-          "sncf_daily_quota": "Quota SNCF par jour (requêtes)"
+          "sncf_daily_quota": "Quota SNCF par jour (requêtes)",
+          "voies_source": "Tracé des voies (suivi de train)"
         }
       }
     }
@@ -276,6 +277,15 @@
           "name": "Gare d'arrivée",
           "description": "Nom de la gare d'arrivée, pour retrouver le train"
         }
+      }
+    }
+  },
+  "selector": {
+    "voies_source": {
+      "options": {
+        "osm": "OpenStreetMap (complet)",
+        "sncf": "Données SNCF (incomplètes, trous en ligne droite)",
+        "droite": "Lignes droites entre les gares"
       }
     }
   }

@@ -549,7 +549,7 @@ def test_suivi_train_par_numero():
 
     def vj(heures):
         return {"vehicle_journeys": [{"id": "vj1", "display_informations": {"commercial_mode": "INTERCITES de nuit"},
-                "stop_times": [{"stop_point": {"id": f"sp{i}", "name": n}, "arrival_time": a, "departure_time": d}
+                "stop_times": [{"stop_point": {"id": f"sp{i}", "name": n, "coord": {"lon": str(5 + i), "lat": "44.5"}}, "arrival_time": a, "departure_time": d}
                                for i, (n, a, d) in enumerate(heures)]}]}
 
     base = vj([("Gap", "213000", "213000"), ("Valence", "235500", "000100"), ("Paris Austerlitz", "075300", "075300")])
@@ -557,6 +557,7 @@ def test_suivi_train_par_numero():
     suivi = parse_train("5790", date(2026, 12, 27), reel, base)
     assert suivi["numero"] == "5790" and suivi["retard_arrivee"] == 20 and suivi["retard_max"] == 20
     assert suivi["arrets"][0]["retard"] == 0
+    assert (suivi["arrets"][1]["lon"], suivi["arrets"][1]["lat"]) == (6.0, 44.5)
     assert suivi["arrets"][2]["arrivee_prevue"] == "2026-12-28T07:53:00"
     assert suivi["arrets"][2]["arrivee"] == "2026-12-28T08:13:00"
     assert parse_train("5790", date(2026, 12, 27), {}, {}) is None
@@ -711,3 +712,24 @@ def test_creneau_de_trajet():
     assert _creneau(d(2026, 12, 26, 23), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
     assert _creneau(d(2026, 12, 27, 1), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
     assert _creneau(d(2026, 12, 26, 12), time(22), time(2)) == (d(2026, 12, 26, 22), d(2026, 12, 27, 2))
+
+
+def test_voies_chemin_osm_et_sncf():
+    """Le plus court chemin suit les voies ; ligne droite si les gares sont loin de tout tronçon."""
+    from custom_components.composteur.voies import chemin, chemin_osm
+
+    # Un « L » : A (0,0) → coin (0,0.1) → B (0.1,0.1), plus une impasse.
+    ways = [
+        {"nodes": [1, 2], "geometry": [{"lon": 0.0, "lat": 0.0}, {"lon": 0.0, "lat": 0.1}]},
+        {"nodes": [2, 3], "geometry": [{"lon": 0.0, "lat": 0.1}, {"lon": 0.1, "lat": 0.1}]},
+        {"nodes": [2, 4], "geometry": [{"lon": 0.0, "lat": 0.1}, {"lon": -0.1, "lat": 0.1}]},
+    ]
+    voie = chemin_osm(ways, (0.0, 0.0), (0.1, 0.1))
+    assert voie[0] == [0.0, 0.0] and voie[-1] == [0.1, 0.1] and [0.0, 0.1] in voie
+    assert chemin_osm(ways, (5.0, 5.0), (0.1, 0.1)) is None  # gare à des centaines de km du réseau
+    assert chemin_osm([], (0.0, 0.0), (0.1, 0.1)) is None
+
+    # SNCF : deux tronçons séparés par un trou de ~1 km, comblé en ligne droite.
+    troncons = [[(0.0, 0.0), (0.0, 0.05)], [(0.0, 0.06), (0.0, 0.1)]]
+    voie = chemin(troncons, (0.0, 0.0), (0.0, 0.1))
+    assert voie[0] == [0.0, 0.0] and voie[-1] == [0.0, 0.1] and [0.0, 0.05] in voie and [0.0, 0.06] in voie

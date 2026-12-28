@@ -40,7 +40,8 @@
           "night_start": "Début de la pause",
           "night_end": "Fin de la pause",
           "gares_infos_interval": "Gares & Connexions: every",
-          "sncf_daily_quota": "SNCF daily quota (requests)"
+          "sncf_daily_quota": "SNCF daily quota (requests)",
+          "voies_source": "Track layout (train tracking)"
         }
       }
     }
@@ -276,6 +277,15 @@
           "name": "Arrival station",
           "description": "Arrival station name, used to find the train"
         }
+      }
+    }
+  },
+  "selector": {
+    "voies_source": {
+      "options": {
+        "osm": "OpenStreetMap (complete)",
+        "sncf": "SNCF open data (incomplete, gaps drawn straight)",
+        "droite": "Straight lines between stations"
       }
     }
   }

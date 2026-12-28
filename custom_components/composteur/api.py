@@ -900,6 +900,8 @@ def _horaires(vj: dict[str, Any], jour: date) -> list[dict[str, Any]]:
                 "id": str(point.get("id") or ""),
                 "nom": str(point.get("name") or (point.get("stop_area") or {}).get("name") or ""),
                 "uic": _uic(point),
+                "lon": _coord(point, "lon"),
+                "lat": _coord(point, "lat"),
                 "arrivee": dates[0],
                 "depart": dates[1],
             }
@@ -927,6 +929,8 @@ def parse_train(numero: str, jour: date, reel: dict[str, Any], base: dict[str, A
             {
                 "nom": a["nom"],
                 "uic": a["uic"],
+                "lon": a.get("lon"),
+                "lat": a.get("lat"),
                 "arrivee_prevue": p["arrivee"].isoformat() if p["arrivee"] else "",
                 "arrivee": a["arrivee"].isoformat() if a["arrivee"] else "",
                 "depart_prevu": p["depart"].isoformat() if p["depart"] else "",
@@ -958,6 +962,16 @@ def parse_train(numero: str, jour: date, reel: dict[str, Any], base: dict[str, A
         "perturbations": reelles,
         "messages": [m for p in reelles for m in p["messages"]][:5],
     }
+
+
+def _coord(stop: dict[str, Any] | None, key: str) -> float | None:
+    """Longitude ou latitude d'un stop_point Navitia (coord, sinon celle de sa gare)."""
+    for c in ((stop or {}).get("coord"), ((stop or {}).get("stop_area") or {}).get("coord")):
+        try:
+            return round(float((c or {})[key]), 6)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return None
 
 
 def _uic(stop: dict[str, Any] | None) -> str:
