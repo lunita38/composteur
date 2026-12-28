@@ -549,7 +549,7 @@ def test_suivi_train_par_numero():
 
     def vj(heures):
         return {"vehicle_journeys": [{"id": "vj1", "display_informations": {"commercial_mode": "INTERCITES de nuit"},
-                "stop_times": [{"stop_point": {"id": f"sp{i}", "name": n}, "arrival_time": a, "departure_time": d}
+                "stop_times": [{"stop_point": {"id": f"sp{i}", "name": n, "coord": {"lon": str(5 + i), "lat": "44.5"}}, "arrival_time": a, "departure_time": d}
                                for i, (n, a, d) in enumerate(heures)]}]}
 
     base = vj([("Gap", "213000", "213000"), ("Valence", "235500", "000100"), ("Paris Austerlitz", "075300", "075300")])
@@ -557,6 +557,7 @@ def test_suivi_train_par_numero():
     suivi = parse_train("5790", date(2026, 12, 27), reel, base)
     assert suivi["numero"] == "5790" and suivi["retard_arrivee"] == 20 and suivi["retard_max"] == 20
     assert suivi["arrets"][0]["retard"] == 0
+    assert (suivi["arrets"][1]["lon"], suivi["arrets"][1]["lat"]) == (6.0, 44.5)
     assert suivi["arrets"][2]["arrivee_prevue"] == "2026-12-28T07:53:00"
     assert suivi["arrets"][2]["arrivee"] == "2026-12-28T08:13:00"
     assert parse_train("5790", date(2026, 12, 27), {}, {}) is None

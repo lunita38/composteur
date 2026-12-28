@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0b1
+
+**Coordonnées GPS des gares dans le suivi de train.** Prépare la carte « Mon trajet » (avancée GPS du téléphone pendant un trajet).
+
+- `composteur.suivi_train` renvoie maintenant `lon` et `lat` pour chaque arrêt (`null` si l'API SNCF ne les donne pas).
+
 ## 1.7.1
 
 **Réglages graphiques pour les 4 dernières cartes.** Les cartes Tableau des départs, Trains d'un trajet, Travaux et déviations et Ascenseurs ont maintenant un éditeur graphique (ha-form), comme les autres cartes Composteur.
