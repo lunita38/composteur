@@ -595,6 +595,7 @@ class SncfClient(_Client):
                 continue
             first, last = pt[0], pt[-1]
             uic = _uic((first.get("from") or {}).get("stop_point"))
+            uic_arrivee = _uic((last.get("to") or {}).get("stop_point"))
             info = first.get("display_informations") or {}
             dep = parse_navitia_dt(first.get("departure_date_time"))
             base_dep = parse_navitia_dt(first.get("base_departure_date_time")) or dep
@@ -622,6 +623,9 @@ class SncfClient(_Client):
                     "numero": _train_number(info),
                     "voie": "",
                     "uic": uic,
+                    "uic_arrivee": uic_arrivee,
+                    "voie_arrivee": "",
+                    "arrets_intermediaires": _arrets_intermediaires(pt),
                     "mode": str(info.get("commercial_mode") or ""),
                     "direction": str(info.get("direction") or ""),
                     "statut": _status_fr(status),
@@ -982,6 +986,21 @@ def _uic(stop: dict[str, Any] | None) -> str:
     return ""
 
 
+def _arrets_intermediaires(sections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Arrêts entre la montée et la descente de chaque section : nom, heure réelle et heure prévue."""
+    out: list[dict[str, Any]] = []
+    for sec in sections:
+        stops = sec.get("stop_date_times") or []
+        for st in stops[1:-1]:
+            nom = str((st.get("stop_point") or {}).get("name") or "")
+            heure = parse_navitia_dt(st.get("arrival_date_time") or st.get("departure_date_time"))
+            if not nom or not heure:
+                continue
+            prevue = parse_navitia_dt(st.get("base_arrival_date_time") or st.get("base_departure_date_time")) or heure
+            out.append({"nom": nom, "heure": heure, "prevue": prevue})
+    return out
+
+
 def _train_number(info: dict[str, Any]) -> str:
     """Numéro de train : trip_short_name, sinon headsign s'il est numérique."""
     num = str(info.get("trip_short_name") or "").strip()
@@ -1035,7 +1054,7 @@ async def fetch_siri_et(session: aiohttp.ClientSession) -> bytes:
 
 
 def parse_siri_platforms(raw: bytes) -> dict[str, str]:
-    """Voies annoncées : {"<numéro de train>|<UIC>": voie}. À lancer hors de la boucle (CPU)."""
+    """Voies annoncées : {"<numéro>|<UIC>": voie, "<numéro>|<UIC>|arrivee": voie d'arrivée}. À lancer hors de la boucle (CPU)."""
     import io
     import xml.etree.ElementTree as ET
 
@@ -1053,10 +1072,14 @@ def parse_siri_platforms(raw: bytes) -> dict[str, str]:
             voie = _clean_platform(
                 el.findtext(f"{_SIRI}DeparturePlatformName") or el.findtext(f"{_SIRI}ArrivalPlatformName") or ""
             )
+            arrivee = _clean_platform(el.findtext(f"{_SIRI}ArrivalPlatformName") or "")
             uic = (el.findtext(f"{_SIRI}StopPointRef") or "").rsplit(":", 1)[-1][-8:]
-            if voie and uic:
+            if uic:
                 for num in numbers:
-                    out[f"{num}|{uic}"] = voie
+                    if voie:
+                        out[f"{num}|{uic}"] = voie
+                    if arrivee:
+                        out[f"{num}|{uic}|arrivee"] = arrivee  # voie d'arrivée, distincte de celle du départ
             el.clear()
         elif tag == f"{_SIRI}EstimatedVehicleJourney":
             el.clear()
