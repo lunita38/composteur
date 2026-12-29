@@ -1,5 +1,13 @@
 # Changelog
 
+## Non publié
+
+**Trajets SNCF : voie d'arrivée et arrêts intermédiaires** (idées reprises de SNCF API HA 2.2.7).
+
+- La voie d'arrivée est lue dans le flux ouvert SNCF temps réel, avec la voie de départ. Elle s'affiche en pastille « Arrivée voie X » quand le flux l'annonce (souvent absente au terminus).
+- Chaque train d'un trajet liste ses arrêts intermédiaires (nom, heure réelle, heure prévue), repliés dans la carte « Trains » : « Voir les N arrêts intermédiaires ».
+- Le cas « aucun train dans le créneau » (404 `no_solution`) était déjà traité comme une liste vide : rien à changer.
+
 ## 1.7.4
 
 **Train, TER, autocar : on les distingue d'un coup d'œil.** Dans la carte « Trains d'un trajet », chaque type de transport a maintenant sa couleur, son icône et son style.

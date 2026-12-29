@@ -733,3 +733,20 @@ def test_voies_chemin_osm_et_sncf():
     troncons = [[(0.0, 0.0), (0.0, 0.05)], [(0.0, 0.06), (0.0, 0.1)]]
     voie = chemin(troncons, (0.0, 0.0), (0.0, 0.1))
     assert voie[0] == [0.0, 0.0] and voie[-1] == [0.0, 0.1] and [0.0, 0.05] in voie and [0.0, 0.06] in voie
+
+
+def test_voie_arrivee_du_flux_siri():
+    voies = api.parse_siri_platforms(SIRI)
+    assert voies["8572|87672253|arrivee"] == "2"  # Orthez : voie d'arrivée annoncée
+    assert voies["8572|87672253"] == "2"
+    assert "8572|87671008|arrivee" not in voies  # terminus : le flux n'annonce rien
+
+
+def test_arrets_intermediaires_du_trajet():
+    def st(nom, h):
+        return {"stop_point": {"name": nom}, "arrival_date_time": h, "base_arrival_date_time": "20261220T100000"}
+
+    section = {"stop_date_times": [st("Dreux", "20261220T090000"), st("Houdan", "20261220T100500"), st("Plaisir", "20261220T101500"), st("Paris", "20261220T110000")]}
+    arrets = api._arrets_intermediaires([section, {"stop_date_times": [st("A", "20261220T090000")]}])
+    assert [a["nom"] for a in arrets] == ["Houdan", "Plaisir"]
+    assert arrets[0] == {"nom": "Houdan", "heure": "2026-12-20T10:05:00", "prevue": "2026-12-20T10:00:00"}

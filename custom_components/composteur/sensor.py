@@ -101,6 +101,21 @@ class NextSensor(SubentryEntity, SensorEntity):
                         return d["voie"]
         return ""
 
+    def _voie_arrivee(self, item: dict[str, Any]) -> str:
+        """Voie d'arrivée d'un train SNCF : flux SNCF temps réel (numéro + gare d'arrivée)."""
+        num = item.get("numero")
+        if num and item.get("uic_arrivee") and (sv := self._coord("sncf_voies")) is not None:
+            return (sv.data or {}).get(f"{num}|{item['uic_arrivee']}|arrivee", "")
+        return ""
+
+    def _avec_voies(self, d: dict[str, Any]) -> dict[str, Any]:
+        """Complète un train SNCF avec sa voie de départ et sa voie d'arrivée."""
+        if not d.get("voie") and (voie := self._voie(d)):
+            d = {**d, "voie": voie}
+        if not d.get("voie_arrivee") and (arrivee := self._voie_arrivee(d)):
+            d = {**d, "voie_arrivee": arrivee}
+        return d
+
     def _upcoming(self) -> list[dict[str, Any]]:
         now = dt_util.now()
         items = self.slot.get("donnees") or []
@@ -111,8 +126,8 @@ class NextSensor(SubentryEntity, SensorEntity):
             t = to_dt(d.get("depart"))
             if t is None or t < now - _GRACE:
                 continue
-            if sncf and not d.get("voie") and (voie := self._voie(d)):
-                d = {**d, "voie": voie}
+            if sncf:
+                d = self._avec_voies(d)
             if sncf and _URBAIN.search(str(d.get("mode") or "")):
                 # RER et Transilien (omniprésents à Gare de Lyon) ne doivent pas chasser les grandes lignes.
                 if nb_urbain >= URBAIN_LIMIT:

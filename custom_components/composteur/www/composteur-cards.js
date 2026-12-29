@@ -1897,6 +1897,7 @@ function trainsHtml(hass, cfg) {
       disruption_message: (t.messages || []).length ? t.messages.join(' · ') : null,
       commercial_mode: t.mode, train_num: t.numero, duration_minutes: t.duree, direction: t.direction,
       platform: t.voie || null, arrival_platform: t.voie_arrivee || null,
+      intermediate_stops: Array.isArray(t.arrets_intermediaires) ? t.arrets_intermediaires : [],
       train_family: t.famille, train_type: t.type_train, train_units: t.unites, train_cars: t.voitures,
       train_length: t.longueur, train_composition: t.composition
     };
@@ -1977,7 +1978,20 @@ function trainsHtml(hass, cfg) {
     const warnHtml = warn.length
       ? `<div style="background:#fff3e0;border-left:4px solid #EF662F;border-radius:6px;padding:6px 10px;margin-top:8px;font-size:13px">⚠️ ${warn.join(' · ')}</div>`
       : '';
-    return { ms: ms, dep: dep, arr: arr, day: dp.d, color: color, chips: c.join(''), warnHtml: warnHtml };
+    // Arrêts intermédiaires : repliés, heure réelle (heure prévue barrée si elle change)
+    let stopsHtml = '';
+    const arrets = Array.isArray(a.intermediate_stops) ? a.intermediate_stops : [];
+    if (arrets.length) {
+      const hm = v => { const x = dOf(v); return x ? `${pad(x.getHours())}:${pad(x.getMinutes())}` : ''; };
+      const rows = arrets.map(x => {
+        const r = hm(x.heure), p = hm(x.prevue);
+        const h = (p && p !== r) ? `<span style="text-decoration:line-through;color:#9e9e9e;font-weight:400">${p}</span> <span style="color:#c62828">${r}</span>` : r;
+        return `<div style="display:flex;gap:10px;font-size:13px;padding:2px 4px"><span style="min-width:96px;font-weight:700">${h}</span><span>${esc(x.nom)}</span></div>`;
+      }).join('');
+      const k = `S${String(a.train_num || '')}${String(a.departure_time || '').replace(/[^0-9]/g, '')}`;
+      stopsHtml = toggleBlock(k, `Voir les ${arrets.length} arrêt${arrets.length > 1 ? 's' : ''} intermédiaire${arrets.length > 1 ? 's' : ''}`, 'Masquer les arrêts', rows);
+    }
+    return { ms: ms, dep: dep, arr: arr, day: dp.d, color: color, chips: c.join(''), warnHtml: warnHtml + stopsHtml };
   };
 
   const SHOW = 3;
