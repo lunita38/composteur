@@ -1,6 +1,6 @@
 # Changelog
 
-## Non publié
+## 1.7.5
 
 **Trajets SNCF : voie d'arrivée et arrêts intermédiaires** (idées reprises de SNCF API HA 2.2.7).
 
